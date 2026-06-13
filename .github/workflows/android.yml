@@ -1,6 +1,5 @@
 name: Build Android APK
 
-# Triggers the workflow every time you push to the main branch
 on:
   push:
     branches: [ "main" ]
@@ -12,27 +11,23 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    # Step 1: Check out your Kotlin source code onto the cloud runner
+    # Step 1: Check out the code
     - name: Checkout Code
       uses: actions/checkout@v4
 
-    # Step 2: Set up Java (Kotlin Android apps require Java to compile)
+    # Step 2: Set up Java
     - name: Set up JDK 17
       uses: actions/setup-java@v4
       with:
         distribution: 'temurin'
         java-version: '17'
-        cache: 'gradle' # Caches gradle dependencies for faster future builds
+        cache: 'gradle'
 
-    # Step 3: Make the Gradle wrapper script executable
-    - name: Grant Execute Permission to Gradle
-      run: chmod +x gradlew
+    # Step 3: Build using the system-installed Gradle instead of ./gradlew
+    - name: Build Debug APK with System Gradle
+      run: gradle assembleDebug
 
-    # Step 4: Run the Gradle build command to compile the debug APK
-    - name: Build Debug APK
-      run: ./gradlew assembleDebug
-
-    # Step 5: Upload the finished APK so you can download it from the web
+    # Step 4: Upload the finished APK
     - name: Upload APK Artifact
       uses: actions/upload-artifact@v4
       with:
