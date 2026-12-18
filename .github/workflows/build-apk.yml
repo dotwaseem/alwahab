@@ -25,3 +25,13 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk AlWahabFrozen.apk
           gh release create "build-${GITHUB_RUN_NUMBER}" AlWahabFrozen.apk --title "Version 1.${GITHUB_RUN_NUMBER}" --notes "$(git log -1 --pretty=%s)"
+      # latest.json on the "update" branch: the app reads it from raw.githubusercontent.com or a mirror (no API rate limit)
+      - name: Publish latest.json
+        run: |
+          mkdir upd && cd upd
+          jq -n --argjson b "$GITHUB_RUN_NUMBER" --arg notes "$(git log -1 --pretty=%s)" \
+            --arg apk "https://github.com/${{ github.repository }}/releases/download/build-${GITHUB_RUN_NUMBER}/AlWahabFrozen.apk" \
+            '{build: $b, version: ("1." + ($b|tostring)), notes: $notes, apk: $apk}' > latest.json
+          cat latest.json
+          git init -q -b update && git add latest.json && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Version 1.${GITHUB_RUN_NUMBER}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" update

@@ -16,6 +16,11 @@ also More → Check for updates. Updates install over the old app and keep all d
 cloud build is signed with the same key, `ci/debug.keystore` (in this repo). Don't change or delete it:
 a different key means the next build can't update the installed app (uninstall = data loss, restore from backup).
 
+## If update checks fail (403 / blocked network)
+The app tries, in order: your own proxy (Settings → Update server), `latest.json` on raw.githubusercontent.com,
+the mirrors gh-proxy.com and ghproxy.net, jsDelivr, then the GitHub API. The update banner also offers mirror
+download links. For your own proxy, upload `proxy/update.php` to any PHP host and paste its URL in Settings.
+
 ## Get the APK — option A: GitHub (no Android Studio needed)
 1. Create a private GitHub repo and push this folder.
 2. Open the repo → **Actions** → "Build APK" runs automatically (≈5 min).

@@ -22,7 +22,13 @@ const IN_CATS = ['Opening balance', 'Capital', 'Other income'];
 
 // ---------- storage ----------
 const DB = {
-  open: () => new Promise((res, rej) => { const r = indexedDB.open('alwahab', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }),
+  open: () => new Promise((res, rej) => { const r = indexedDB.open('alwahab', 2);
+    r.onupgradeneeded = () => { for (const n of ['kv', 'audio']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }),
+  async tx(store, mode, fn) { const d = await this.open(); return new Promise((res, rej) => { const t = d.transaction(store, mode), q = fn(t.objectStore(store)); t.oncomplete = () => res(q?.result); t.onerror = () => rej(t.error); }); },
+  getAudio(id) { return this.tx('audio', 'readonly', s => s.get(id)); },
+  putAudio(id, blob) { return this.tx('audio', 'readwrite', s => s.put(blob, id)); },
+  delAudio(id) { return this.tx('audio', 'readwrite', s => s.delete(id)); },
   async get() { const d = await this.open(); return new Promise((res, rej) => { const q = d.transaction('kv').objectStore('kv').get('state'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
   async put(v) { const d = await this.open(); return new Promise((res, rej) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, 'state'); t.oncomplete = res; t.onerror = () => rej(t.error); }); },
 };
@@ -45,7 +51,7 @@ function sheet(title, body, onSave, saveLabel = 'Save') {
   bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-close]')) closeSheet(); });
   f.addEventListener('submit', e => {
     e.preventDefault();
-    try { const keep = onSave(new FormData(f), f); if (keep === true) return; closeSheet(); save(); render(); }
+    try { const keep = onSave(new FormData(f), f); if (keep === true) return; if (keep?.then) { keep.then(k => { if (k !== true) { closeSheet(); save(); render(); } }, err => toast(err.message, true)); return; } closeSheet(); save(); render(); }
     catch (err) { toast(err.message, true); }
   });
   document.body.appendChild(bg);
@@ -69,7 +75,8 @@ function render() {
   const [title, html] = v(id);
   $('#title').textContent = title;
   $('#main').innerHTML = (ui.update ? `<div class="card" style="border-color:var(--ok);background:#eefaf2"><div class="between"><b>⬆ New version ${ver(ui.update.n)} is ready</b><span class="mute">you have ${ver(window.APP_BUILD)}</span></div>
-    ${ui.update.notes ? `<div class="mute">${esc(ui.update.notes)}</div>` : ''}<div class="btns" style="margin-top:8px"><button class="btn ok" data-act="installUpdate">Download & install</button><button class="btn alt" data-act="laterUpdate">Later</button></div></div>` : '') + html;
+    ${ui.update.notes ? `<div class="mute">${esc(ui.update.notes)}</div>` : ''}<div class="btns" style="margin-top:8px"><button class="btn ok" data-act="installUpdate">Download & install</button><button class="btn alt" data-act="laterUpdate">Later</button></div>
+    <div class="mute" style="margin-top:8px">Download slow or blocked? Try ${MIRRORS.map((m, i) => `<button class="chip" style="padding:3px 10px" data-act="installUpdate" data-m="${i}">mirror ${i + 1}</button>`).join(' · ')}</div></div>` : '') + html;
   window.scrollTo(0, 0);
 }
 document.addEventListener('click', e => {
@@ -90,7 +97,7 @@ V.orders = () => {
   const chips = [['open', 'Open'], ['delivered', 'Delivered'], ['cancelled', 'Cancelled'], ['all', 'All']]
     .map(([k, l]) => `<button class="chip ${k === f ? 'on' : ''}" data-act="ofilter" data-k="${k}">${l}</button>`).join('');
   const t = L.today();
-  return [S.settings.bizName, `${hero()}<div class="btns" style="margin-bottom:12px"><button class="btn gold" style="flex:1" data-act="newOrder">＋ New order</button></div>
+  return [S.settings.bizName, `${hero()}${playerCard()}<div class="btns" style="margin-bottom:12px"><button class="btn gold" style="flex:1" data-act="newOrder">＋ New order</button></div>
     <div class="chips">${chips}</div>
     <div class="list">${list.map(o => {
       const c = C(o.customerId);
@@ -111,6 +118,83 @@ function hero() {
       : `<div class="goal" style="text-align:center"><button class="btn sm" style="background:rgba(255,255,255,.14);box-shadow:none" data-go="#settings">🎯 Set a daily sales goal</button></div>`}
     <div class="quote">“${QUOTES[day % QUOTES.length]}”</div></div>`;
 }
+// ---------- Quran player: Arabic (mp3quran.net), with Urdu translation (archive.org), and your own saved recitations ----------
+const SURAHS = [[1, 'Al-Fatiha', 'الفاتحة'], [36, 'Ya-Sin', 'يس'], [55, 'Ar-Rahman', 'الرحمن'], [56, "Al-Waqi'ah", 'الواقعة'], [67, 'Al-Mulk', 'الملك'],
+  [18, 'Al-Kahf', 'الكهف'], [73, 'Al-Muzzammil', 'المزمل'], [78, 'An-Naba', 'النبأ'], [2, 'Al-Baqarah', 'البقرة'], [112, 'Al-Ikhlas', 'الإخلاص'], [113, 'Al-Falaq', 'الفلق'], [114, 'An-Nas', 'الناس']];
+const URDU = [[55, 'Ar-Rahman', 'الرحمن', '055s-Rahman'], [2, 'Al-Baqarah', 'البقرة', '002s-Baqarah']]; // archive.org "Holy Quran with Urdu Translation"
+const RECITERS = [['afs', 'Mishary Alafasy', 'https://server8.mp3quran.net/afs/'], ['basit', 'Abdul Basit', 'https://server7.mp3quran.net/basit/'], ['sds', 'Abdul Rahman Al-Sudais', 'https://server11.mp3quran.net/sds/']];
+const audio = new Audio(); audio.preload = 'none';
+const pl = { err: '', loaded: '' }; // loaded: the track key now in the audio element
+const plPrefs = () => { const p = S.settings.player ||= { track: 'ar:55', reciter: 'afs', repeat: false }; if (!p.track) p.track = 'ar:' + (p.surah || 55); return p; };
+const myTracks = () => S.settings.myTracks ||= [];
+const mmss = t => isFinite(t) ? `${Math.floor(t / 3600) ? Math.floor(t / 3600) + ':' + String(Math.floor(t % 3600 / 60)).padStart(2, '0') : Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '0:00';
+function plInfo(key = plPrefs().track) {
+  const [kind, id] = key.split(':'), rec = RECITERS.find(x => x[0] === plPrefs().reciter) || RECITERS[0], ar = n => `<span style="font-family:'Noto Naskh Arabic',serif">${n}</span>`;
+  if (kind === 'ur') { const u = URDU.find(x => x[0] === +id) || URDU[0]; return { title: `Surah ${u[1]} ${ar(u[2])}`, sub: 'With Urdu translation', url: `https://archive.org/download/HolyQuranWithUrduTranslation/${u[3]}.mp3` }; }
+  if (kind === 'my') { const m = myTracks().find(x => x.id === +id); return m ? { title: esc(m.name), sub: m.kind === 'file' ? 'Saved on this phone · plays offline' : 'Your link', my: m } : null; }
+  const sr = SURAHS.find(x => x[0] === +id) || SURAHS[2];
+  return { title: `Surah ${sr[1]} ${ar(sr[2])}`, sub: rec[1], url: rec[2] + String(sr[0]).padStart(3, '0') + '.mp3' };
+}
+function playerCard() {
+  const p = plPrefs(), info = plInfo() || plInfo(p.track = 'ar:55'), playing = !audio.paused, isAr = p.track.startsWith('ar:');
+  return `<div class="card player"><div class="row"><button class="pbtn" data-act="plToggle" aria-label="${playing ? 'Pause' : 'Play'}">${playing ? '❚❚' : '▶'}</button>
+    <div class="grow"><div style="font-weight:700">${info.title}</div><div class="mute">${esc(info.sub)}${pl.err ? ` · <span class="neg">${esc(pl.err)}</span>` : ''}</div>
+      <div class="ptrack" data-act="plSeek"><div class="pfill" id="pfill" style="width:${audio.duration ? audio.currentTime / audio.duration * 100 : 0}%"></div></div>
+      <div class="between mute" style="font-size:11.5px"><span id="pcur">${mmss(audio.currentTime)}</span><span id="pdur">${mmss(audio.duration)}</span></div></div></div>
+    <div class="row" style="margin-top:8px;gap:6px">
+      <select data-pl="track" style="flex:1.4;padding:8px"><optgroup label="Arabic recitation">${SURAHS.map(x => opt('ar:' + x[0], `${x[0]}. ${x[1]}`, p.track)).join('')}</optgroup>
+        <optgroup label="With Urdu translation">${URDU.map(x => opt('ur:' + x[0], `${x[1]} — Urdu`, p.track)).join('')}</optgroup>
+        ${myTracks().length ? `<optgroup label="My recitations">${myTracks().map(m => opt('my:' + m.id, m.name, p.track)).join('')}</optgroup>` : ''}</select>
+      ${isAr ? `<select data-pl="reciter" style="flex:1;padding:8px">${RECITERS.map(x => opt(x[0], x[1], p.reciter)).join('')}</select>` : ''}</div>
+    <div class="btns" style="margin-top:8px"><button class="btn alt sm" data-act="plRepeat">${p.repeat ? '🔁 Repeat: on' : '➡ Then next'}</button>
+      <button class="btn alt sm" data-act="plAdd">＋ Add my recitation</button>${p.track.startsWith('my:') ? `<button class="btn danger sm" data-act="plRemove">Remove</button>` : ''}</div></div>`;
+}
+const plRefresh = () => { if ((location.hash.slice(1) || 'orders') === 'orders') { const c = $('.player'); if (c) c.outerHTML = playerCard(); } };
+async function plLoad() { // put the chosen track into the audio element (saved files come from IndexedDB)
+  const p = plPrefs(), info = plInfo(); if (!info) return false;
+  if (pl.loaded === p.track + p.reciter) return true;
+  if (info.my?.kind === 'file') { const blob = await DB.getAudio(info.my.id); if (!blob) { pl.err = 'File missing — add it again'; return false; } audio.src = URL.createObjectURL(blob); }
+  else audio.src = info.my ? info.my.url : info.url;
+  pl.loaded = p.track + p.reciter; return true;
+}
+async function plPlay() { pl.err = ''; if (await plLoad()) audio.play().catch(() => { pl.err = 'Could not play — check internet'; plRefresh(); }); plRefresh(); }
+A.plToggle = () => { if (audio.paused) plPlay(); else audio.pause(); };
+A.plRepeat = () => { const p = plPrefs(); p.repeat = !p.repeat; save(); plRefresh(); };
+A.plSeek = (d, el) => { if (!audio.duration) return; const r = el.getBoundingClientRect(); audio.currentTime = (window.event.clientX - r.left) / r.width * audio.duration; };
+A.plAdd = () => {
+  const f = sheet('Add my recitation', `<p class="mute">Save an MP3 from your phone (for example the PTV Surah Rahman with Urdu translation). It stays in the app and plays without internet. Or paste a link to an MP3.</p>
+    <label>Name</label><input name="name" placeholder="e.g. Surah Rahman — PTV (Urdu)">
+    <label>MP3 file from this phone</label><label class="btn alt" style="margin:0;color:var(--pri);text-align:center">🎵 Choose MP3 file<input type="file" name="file" accept="audio/*" hidden></label><div id="fname" class="mute" style="margin-top:6px"></div>
+    <label>…or MP3 link</label><input name="url" inputmode="url" placeholder="https://…mp3">`, async (fd, form) => {
+    const file = form.file.files[0], url = fd.get('url').trim();
+    if (!file && !/^https?:\/\//.test(url)) throw Error('Choose an MP3 file or paste a link');
+    const m = { id: L.nid(S), name: fd.get('name').trim() || (file ? file.name.replace(/\.[^.]+$/, '') : 'My recitation'), kind: file ? 'file' : 'url', url: file ? '' : url };
+    if (file) { try { await DB.putAudio(m.id, file); } catch (e) { toast('Could not save the file: ' + e.message, true); return; } }
+    myTracks().push(m); plPrefs().track = 'my:' + m.id; save(); closeSheet(); toast('Saved to My recitations'); plPlay(); render();
+    return true;
+  }, 'Save');
+  f.file.addEventListener('change', () => { const x = f.file.files[0]; if (!x) return; f.querySelector('#fname').textContent = `${x.name} · ${(x.size / 1048576).toFixed(1)} MB`; if (!f.name.value) f.name.value = x.name.replace(/\.[^.]+$/, ''); });
+};
+A.plRemove = () => {
+  const p = plPrefs(), m = plInfo()?.my; if (!m || !confirm(`Remove "${m.name}" from My recitations?`)) return;
+  audio.pause(); pl.loaded = ''; S.settings.myTracks = myTracks().filter(x => x !== m); DB.delAudio(m.id).catch(() => {}); p.track = 'ar:55'; save(); render();
+};
+document.addEventListener('change', e => {
+  const k = e.target.dataset?.pl; if (!k) return;
+  const p = plPrefs(); p[k] = e.target.value; save(); plPlay();
+});
+['play', 'pause', 'loadedmetadata'].forEach(ev => audio.addEventListener(ev, plRefresh));
+audio.addEventListener('timeupdate', () => { const f = $('#pfill'); if (!f) return;
+  f.style.width = (audio.duration ? audio.currentTime / audio.duration * 100 : 0) + '%'; $('#pcur').textContent = mmss(audio.currentTime); $('#pdur').textContent = mmss(audio.duration); });
+audio.addEventListener('error', () => { if (audio.src) { pl.err = 'Could not load — check internet'; pl.loaded = ''; plRefresh(); } });
+audio.addEventListener('ended', () => {
+  const p = plPrefs();
+  if (p.repeat) { audio.currentTime = 0; audio.play(); return; }
+  const list = p.track.startsWith('ar:') ? SURAHS.map(x => 'ar:' + x[0]) : p.track.startsWith('ur:') ? URDU.map(x => 'ur:' + x[0]) : null;
+  if (!list) return plRefresh(); // own recitations just stop
+  p.track = list[(list.indexOf(p.track) + 1) % list.length]; save(); plPlay();
+});
+
 A.ofilter = d => { ui.of = d.k; render(); };
 A.newOrder = () => orderForm();
 
@@ -596,6 +680,7 @@ document.addEventListener('change', e => {
 V.settings = () => ['Settings', `<form class="card" id="setf"><label>Business name</label><input name="bizName" value="${esc(S.settings.bizName)}">
     <label>Your phone (shown on invoices)</label><input name="phone" value="${esc(S.settings.phone)}">
     <div class="two"><div><label>Overhead per pack (Rs)</label><input type="number" step="any" name="overheadPerPack" value="${S.settings.overheadPerPack || 0}"></div><div><label>Target margin %</label><input type="number" name="targetMargin" value="${S.settings.targetMargin}"></div></div>
+    <label>Update server (optional) — your proxy URL, used first when checking for new versions</label><input name="updateProxy" inputmode="url" value="${esc(S.settings.updateProxy || '')}" placeholder="https://yourdomain.com/alwahab/update.php">
     <label>Daily sales goal (Rs) — shown on the home screen</label><input type="number" name="dailyTarget" value="${S.settings.dailyTarget || ''}" placeholder="e.g. 15000">
     <label>Free delivery when the order is at least (Rs) — 0 = never free</label><input type="number" name="freeDeliveryOver" value="${S.settings.freeDeliveryOver ?? 3000}">
     <label>Default delivery charge for new orders (Rs)</label><input type="number" name="defaultDelivery" value="${S.settings.defaultDelivery ?? 50}">
@@ -606,7 +691,7 @@ V.settings = () => ['Settings', `<form class="card" id="setf"><label>Business na
 document.addEventListener('submit', e => {
   if (e.target.id !== 'setf') return; e.preventDefault();
   const fd = new FormData(e.target);
-  act(() => Object.assign(S.settings, { bizName: fd.get('bizName').trim() || 'My Business', phone: fd.get('phone').trim(), overheadPerPack: +fd.get('overheadPerPack') || 0, targetMargin: Math.min(95, +fd.get('targetMargin') || 0), defaultDelivery: Math.max(0, +fd.get('defaultDelivery') || 0), dailyTarget: Math.max(0, +fd.get('dailyTarget') || 0), freeDeliveryOver: Math.max(0, +fd.get('freeDeliveryOver') || 0) }));
+  act(() => Object.assign(S.settings, { bizName: fd.get('bizName').trim() || 'My Business', phone: fd.get('phone').trim(), overheadPerPack: +fd.get('overheadPerPack') || 0, targetMargin: Math.min(95, +fd.get('targetMargin') || 0), defaultDelivery: Math.max(0, +fd.get('defaultDelivery') || 0), dailyTarget: Math.max(0, +fd.get('dailyTarget') || 0), freeDeliveryOver: Math.max(0, +fd.get('freeDeliveryOver') || 0), updateProxy: fd.get('updateProxy').trim() }));
   toast('Settings saved');
 });
 A.walletForm = d => { const w = d.id ? W(d.id) : null;
@@ -614,17 +699,41 @@ A.walletForm = d => { const w = d.id ? W(d.id) : null;
 
 // ---------- app updates: newest GitHub Release of the public repo ----------
 const REPO = 'dotwaseem/alwahab';
+// Where the app looks for a newer version, in order. Each answers {build, notes, apk}.
+// 1) your own proxy (Settings), 2) latest.json on GitHub's raw file server (no API limit), 3) public GitHub mirrors
+// (gh-proxy.com, ghproxy.net, jsDelivr) for networks where GitHub is slow or blocked, 4) the GitHub API (60 checks/hour per network).
+const MIRRORS = ['https://gh-proxy.com/', 'https://ghproxy.net/'];
+const RAW_LATEST = `https://raw.githubusercontent.com/${REPO}/update/latest.json`;
+const API_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
+const fromRelease = rel => { const apk = (rel.assets || []).find(a => /\.apk$/.test(a.name)); return { build: +String(rel.tag_name || '').replace(/\D/g, ''), notes: rel.body || '', apk: apk?.browser_download_url }; };
+async function getJson(url) { // normal fetch first; inside the app, native HTTP as a fallback (no CORS limits)
+  try { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw Error('HTTP ' + r.status); return await r.json(); }
+  catch (e) {
+    const Cap = window.Capacitor; if (!Cap?.isNativePlatform?.()) throw e;
+    const r = await Cap.nativePromise('CapacitorHttp', 'request', { url, method: 'GET', headers: { Accept: 'application/json' } });
+    if (r.status >= 400) throw Error('HTTP ' + r.status);
+    return typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+  }
+}
+async function latestVersion() {
+  const proxy = (S.settings.updateProxy || '').trim(), errors = [];
+  const sources = [...(proxy ? [[proxy, x => x.tag_name ? fromRelease(x) : x]] : []), [RAW_LATEST + '?t=' + Date.now(), x => x],
+    ...MIRRORS.map(m => [m + RAW_LATEST, x => x]), [`https://cdn.jsdelivr.net/gh/${REPO}@update/latest.json`, x => x], [API_LATEST, fromRelease]];
+  for (const [url, read] of sources) {
+    try { const v = read(await getJson(url)); if (v.build > 0 && v.apk) return v; throw Error('no version in answer'); }
+    catch (e) { errors.push(`${new URL(url).host}: ${e.message}`); }
+  }
+  throw Error(errors.join(' · '));
+}
 async function checkUpdate(manual) {
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
-    if (!r.ok) throw Error('GitHub answered ' + r.status);
-    const rel = await r.json(), n = +String(rel.tag_name || '').replace(/\D/g, ''), apk = (rel.assets || []).find(a => /\.apk$/.test(a.name));
-    if (apk && n > (window.APP_BUILD || 0)) { ui.update = { n, url: apk.browser_download_url, notes: rel.body || '' }; render(); }
+    const v = await latestVersion();
+    if (v.build > (window.APP_BUILD || 0)) { ui.update = { n: v.build, url: v.apk, notes: v.notes }; render(); }
     else if (manual) toast(`You have the latest version (${ver(window.APP_BUILD)})`);
-  } catch (e) { if (manual) toast('Could not check for updates: ' + e.message, true); }
+  } catch (e) { if (manual) toast('Could not check for updates — ' + e.message, true); }
 }
 A.checkUpdate = () => checkUpdate(true);
-A.installUpdate = () => { window.open(ui.update.url, '_blank'); toast('Downloading… then tap the file to install. Your data stays.'); };
+A.installUpdate = d => { window.open(d.m != null ? MIRRORS[d.m] + ui.update.url : ui.update.url, '_blank'); toast('Downloading… then tap the file to install. Your data stays.'); };
 A.laterUpdate = () => { ui.update = null; render(); };
 
 // ---------- start ----------
