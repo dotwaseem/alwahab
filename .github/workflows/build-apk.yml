@@ -24,4 +24,4 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk AlWahabFrozen.apk
-          gh release create "build-${GITHUB_RUN_NUMBER}" AlWahabFrozen.apk --title "Build ${GITHUB_RUN_NUMBER}" --notes "$(git log -1 --pretty=%s)"
+          gh release create "build-${GITHUB_RUN_NUMBER}" AlWahabFrozen.apk --title "Version 1.${GITHUB_RUN_NUMBER}" --notes "$(git log -1 --pretty=%s)"

@@ -10,7 +10,7 @@ Recipes and production are handled offline: each product just has a **cost per p
 - `android/` — Capacitor 8 Android project that wraps `www/`.
 
 ## Updates (how the phone gets new versions)
-Every push to `main` builds the APK and publishes it as a GitHub Release `build-N` of this (public) repo.
+Every push to `main` builds the APK and publishes it as a GitHub Release `build-N` (shown in the app as version 1.N) of this (public) repo.
 The app checks the latest release when it opens and shows **Update available → Download & install**;
 also More → Check for updates. Updates install over the old app and keep all data, because every
 cloud build is signed with the same key, `ci/debug.keystore` (in this repo). Don't change or delete it:

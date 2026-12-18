@@ -50,7 +50,7 @@ const L = (() => {
     });
     if (!items.length) throw Error('Add at least one item');
     const x = {
-      id: nid(s), no: s.orders.length + 1, date: o.date || today(), due: o.due || o.date || today(),
+      id: nid(s), no: s.orders.reduce((m, o) => Math.max(m, o.no), 0) + 1, date: o.date || today(), due: o.due || o.date || today(),
       customerId: c.id, items, delivery: +o.delivery || 0, discount: +o.discount || 0, riderCost: +o.riderCost || 0,
       note: o.note || '', status: 'new',
     };
@@ -76,6 +76,23 @@ const L = (() => {
     return o;
   }
 
+  // delete an order; a delivered one puts its packs back and removes its payment and rider-fee entries
+  function deleteOrder(s, orderId) {
+    const o = byId(s.orders, orderId);
+    if (!o) throw Error('Order not found');
+    if (o.status === 'delivered') for (const i of o.items) { const p = byId(s.products, i.productId); if (p) p.stock += i.qty; }
+    s.txns = s.txns.filter(t => t.orderId !== o.id);
+    s.orders = s.orders.filter(x => x.id !== o.id);
+  }
+  function deleteCustomer(s, cid) {
+    if (s.orders.some(o => o.customerId === +cid)) throw Error('This customer has orders. Delete their orders first.');
+    if (s.txns.some(t => t.customerId === +cid)) throw Error('This customer has payments recorded. Delete those first (Money → tap the payment).');
+    s.customers = s.customers.filter(c => c.id !== +cid);
+  }
+  function deleteProduct(s, pid) {
+    if (s.orders.some(o => o.items.some(i => i.productId === +pid))) throw Error('This product is in past orders, so it can\'t be deleted. You can rename it instead.');
+    s.products = s.products.filter(p => p.id !== +pid);
+  }
   // what the customer owes: delivered order totals minus everything they paid
   const customerBalance = (s, cid) => r2(
     s.orders.filter(o => o.customerId === cid && o.status === 'delivered').reduce((a, o) => a + orderTotal(o), 0) -
@@ -102,8 +119,27 @@ const L = (() => {
     const purchases = r2(s.txns.filter(t => STOCK_CATS.includes(t.cat) && inR(t.date)).reduce((a, t) => a + t.amount, 0));
     const received = r2(s.txns.filter(t => t.type === 'in' && t.customerId && inR(t.date)).reduce((a, t) => a + t.amount, 0));
     const receivable = r2(s.customers.reduce((a, c) => a + Math.max(0, customerBalance(s, c.id)), 0));
-    return { orders: orders.length, sales, cogs, gross: r2(sales - cogs), exp, expenses, net: r2(sales - cogs - expenses), items, purchases, received, receivable };
+    const customers = {};
+    for (const o of orders) { const x = customers[o.customerId] ||= { orders: 0, sales: 0 }; x.orders++; x.sales = r2(x.sales + orderTotal(o)); }
+    return { orders: orders.length, sales, cogs, gross: r2(sales - cogs), exp, expenses, net: r2(sales - cogs - expenses), items, purchases, received, receivable,
+      customers, avgOrder: orders.length ? r2(sales / orders.length) : 0, margin: sales ? r2((sales - cogs - expenses) / sales * 100) : 0 };
   }
+
+  // sales and gross profit per day (short ranges) or per month (long ranges), for the chart
+  function series(s, from, to) {
+    const days = Math.round((new Date(to + 'T00:00:00Z') - new Date(from + 'T00:00:00Z')) / 864e5) + 1, byMonth = days > 62;
+    const keys = [];
+    if (byMonth) { for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = addDays(m + '-28', 5).slice(0, 7)) keys.push(m); }
+    else for (let d = from; d <= to; d = addDays(d, 1)) keys.push(d);
+    const map = Object.fromEntries(keys.map(k => [k, { key: k, sales: 0, profit: 0 }]));
+    for (const o of s.orders) {
+      if (o.status !== 'delivered' || o.deliveredOn < from || o.deliveredOn > to) continue;
+      const x = map[byMonth ? o.deliveredOn.slice(0, 7) : o.deliveredOn]; if (!x) continue;
+      x.sales = r2(x.sales + orderTotal(o)); x.profit = r2(x.profit + orderTotal(o) - o.items.reduce((a, i) => a + i.qty * i.cost, 0));
+    }
+    return { byMonth, points: keys.map(k => map[k]) };
+  }
+  const pctChange = (now, before) => before ? r2((now - before) / Math.abs(before) * 100) : null;
 
   // ISO week name, e.g. '2026-W51' (weeks start Monday; the week belongs to the year of its Thursday)
   function isoWeek(d) {
@@ -113,8 +149,10 @@ const L = (() => {
     return `${y}-W${String(w).padStart(2, '0')}`;
   }
   // one month's report as CSV (opens in Excel / Google Sheets)
-  function reportCsv(s, month) {
-    const r = report(s, month + '-01', month + '-31'), q = v => /[",\n]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : v;
+  function reportCsv(s, from, to) {
+    const month = to ? `${from} to ${to}` : from;
+    if (!to) { to = from + '-31'; from = from + '-01'; } // a month like '2026-12'
+    const r = report(s, from, to), q = v => /[",\n]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : v;
     const rows = [[`${s.settings.bizName} — ${month}`, ''], ['Orders delivered', r.orders], ['Sales', r.sales], ['Cost of goods sold', r.cogs], ['Gross profit', r.gross],
       ...Object.entries(r.exp).map(([k, v]) => ['Expense: ' + k, v]), ['Net profit', r.net], ['Raw materials bought', r.purchases],
       ['Received from customers', r.received], ['Khata outstanding (at backup time)', r.receivable], [], ['Product', 'Packs', 'Sales', 'Profit'],
@@ -141,6 +179,6 @@ const L = (() => {
   }
 
   return { today, addDays, byId, nid, r2, packCost, recipeCost, margin, priceForMargin,
-    addTxn, walletBalance, orderTotal, orderPaid, orderCost, newOrder, deliver, customerBalance, OPEN, report, isoWeek, reportCsv, waLink, seed };
+    addTxn, walletBalance, orderTotal, orderPaid, orderCost, newOrder, deliver, deleteOrder, deleteCustomer, deleteProduct, customerBalance, OPEN, report, series, pctChange, isoWeek, reportCsv, waLink, seed };
 })();
 if (typeof module !== 'undefined') module.exports = L;

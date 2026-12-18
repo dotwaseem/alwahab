@@ -15,6 +15,7 @@ const shrink = file => new Promise((res, rej) => { const im = new Image(), u = U
   im.onload = () => { const k = Math.min(1, 320 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', .8)); };
   im.onerror = () => rej(Error('Could not read that image')); im.src = u; });
+const ver = n => +n ? `v1.${n}` : 'dev'; // cloud build N is shown as version 1.N
 const pname = p => p ? `${p.name} (${p.pack})` : '?';
 const EXP_CATS = ['Raw materials', 'Rent', 'Electricity', 'Gas', 'Salaries', 'Delivery', 'Fuel', 'Packaging (misc)', 'Repairs', 'Other'];
 const IN_CATS = ['Opening balance', 'Capital', 'Other income'];
@@ -67,7 +68,7 @@ function render() {
   const v = V[view] || V.orders;
   const [title, html] = v(id);
   $('#title').textContent = title;
-  $('#main').innerHTML = (ui.update ? `<div class="card" style="border-color:var(--ok);background:#eefaf2"><div class="between"><b>⬆ Update available — build ${ui.update.n}</b><span class="mute">you have ${window.APP_BUILD || 0}</span></div>
+  $('#main').innerHTML = (ui.update ? `<div class="card" style="border-color:var(--ok);background:#eefaf2"><div class="between"><b>⬆ New version ${ver(ui.update.n)} is ready</b><span class="mute">you have ${ver(window.APP_BUILD)}</span></div>
     ${ui.update.notes ? `<div class="mute">${esc(ui.update.notes)}</div>` : ''}<div class="btns" style="margin-top:8px"><button class="btn ok" data-act="installUpdate">Download & install</button><button class="btn alt" data-act="laterUpdate">Later</button></div></div>` : '') + html;
   window.scrollTo(0, 0);
 }
@@ -89,7 +90,7 @@ V.orders = () => {
   const chips = [['open', 'Open'], ['delivered', 'Delivered'], ['cancelled', 'Cancelled'], ['all', 'All']]
     .map(([k, l]) => `<button class="chip ${k === f ? 'on' : ''}" data-act="ofilter" data-k="${k}">${l}</button>`).join('');
   const t = L.today();
-  return [S.settings.bizName, `<div class="btns" style="margin-bottom:10px"><button class="btn" style="flex:1" data-act="newOrder">＋ New order</button></div>
+  return [S.settings.bizName, `${hero()}<div class="btns" style="margin-bottom:12px"><button class="btn gold" style="flex:1" data-act="newOrder">＋ New order</button></div>
     <div class="chips">${chips}</div>
     <div class="list">${list.map(o => {
       const c = C(o.customerId);
@@ -98,6 +99,18 @@ V.orders = () => {
       <div class="between"><span class="mute">${o.items.map(i => `${i.qty}× ${esc(P(i.productId)?.name)}`).join(', ')}</span><b>${rs(L.orderTotal(o))}</b></div></div>`;
     }).join('') || empty('No orders here yet.')}</div>`];
 };
+const QUOTES = ['Every order delivered is a promise kept.', 'Small sales every day build a big business.', 'Quality you can taste, profit you can count.',
+  'Consistency beats intensity. Keep going!', 'Your hard work today feeds families tomorrow.', 'What gets measured gets managed.', 'One more happy customer today.',
+  'Start where you are. Use what you have. Do what you can.', 'Honest trade brings barakah.', 'Great businesses are built one pack at a time.'];
+function hero() {
+  const t = L.today(), r = L.report(S, t, t), open = S.orders.filter(o => L.OPEN.includes(o.status)).length, goal = +S.settings.dailyTarget || 0;
+  const pct = goal ? Math.min(100, Math.round(r.sales / goal * 100)) : 0, day = Math.floor(Date.now() / 864e5);
+  return `<div class="hero"><div class="bism">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div><div class="biz">${esc(S.settings.bizName)}</div>
+    <div class="stats"><div class="stat"><span>Today's sales</span><b>${rs(r.sales)}</b></div><div class="stat"><span>Today's profit</span><b>${rs(r.gross)}</b></div><div class="stat"><span>Open orders</span><b>${open}</b></div></div>
+    ${goal ? `<div class="goal"><div class="between" style="font-size:12px;color:#c9d6e6;margin-bottom:5px"><span>Daily goal ${rs(goal)}</span><b style="color:var(--gold2)">${pct}%${pct >= 100 ? ' 🎉' : ''}</b></div><div class="track"><div class="fill" style="width:${pct}%"></div></div></div>`
+      : `<div class="goal" style="text-align:center"><button class="btn sm" style="background:rgba(255,255,255,.14);box-shadow:none" data-go="#settings">🎯 Set a daily sales goal</button></div>`}
+    <div class="quote">“${QUOTES[day % QUOTES.length]}”</div></div>`;
+}
 A.ofilter = d => { ui.of = d.k; render(); };
 A.newOrder = () => orderForm();
 
@@ -165,9 +178,14 @@ V.order = id => {
       ${L.OPEN.includes(o.status) ? `<button class="btn ok" data-act="deliver" data-id="${o.id}">✓ Delivered</button><button class="btn alt" data-act="editOrder" data-id="${o.id}">Edit</button>` : ''}
       <button class="btn wa" data-act="waOrder" data-id="${o.id}">WhatsApp invoice</button>
       ${L.OPEN.includes(o.status) ? `<button class="btn bad" data-act="ostatus" data-id="${o.id}" data-s="cancelled">Cancel order</button>` : ''}
-    </div>`];
+    </div><div class="btns" style="margin-top:18px;justify-content:center"><button class="btn danger sm" data-act="delOrder" data-id="${o.id}">🗑 Delete order</button></div>`];
 };
 A.ostatus = d => { if (d.s === 'cancelled' && !confirm('Cancel this order?')) return; act(() => { L.byId(S.orders, d.id).status = d.s; }); };
+A.delOrder = d => {
+  const o = L.byId(S.orders, d.id);
+  if (!confirm(o.status === 'delivered' ? `Delete order #${o.no}? Its packs go back into stock and its payment (and rider fee) are removed from Money.` : `Delete order #${o.no}?`)) return;
+  act(() => L.deleteOrder(S, o.id)); toast('Order deleted'); history.back();
+};
 A.editOrder = d => orderForm(L.byId(S.orders, d.id));
 A.deliver = d => {
   const o = L.byId(S.orders, d.id), tot = L.orderTotal(o), rider = S.wallets.find(w => /rider/i.test(w.name));
@@ -198,40 +216,63 @@ const openWA = (phone, text) => { if (!String(phone || '').replace(/\D/g, '')) r
 A.waOrder = d => { const o = L.byId(S.orders, d.id); openWA(C(o.customerId)?.phone, invoiceText(o)); };
 
 // ================= STOCK =================
+const profitOf = p => { const full = (+p.cost || 0) + (+S.settings.overheadPerPack || 0); return { full, retail: p.retail - full, bulk: p.bulk - full }; };
+const profitTag = p => !(p.cost > 0 && p.retail > 0) ? '' : (x => `<span class="tag ${x >= 0 ? 'profit' : 'loss'}">${x >= 0 ? 'Profit' : 'Loss'} ${rs(Math.abs(x))}/pack</span>`)(profitOf(p).retail);
 V.stock = () => ['Stock', `
-  <div class="list">${S.products.map(p => `<div class="card" data-go="#product/${p.id}"><div class="between"><span class="row">${thumb(p)}<span><b>${esc(p.name)}</b> <span class="mute">${esc(p.pack)}</span></span></span>
-    <span class="big ${p.stock <= (p.lowAt || 0) ? 'neg' : ''}">${p.stock}</span></div>${p.stock <= (p.lowAt || 0) ? '<div class="neg mute">Low stock</div>' : ''}${p.retail > 0 ? '' : '<div class="warn mute">Price not set — tap to set</div>'}${p.cost > 0 ? '' : '<div class="warn mute">Cost per pack not set</div>'}</div>`).join('') || empty('No products')}</div>
-  <div class="btns"><button class="btn" style="flex:1" data-act="addPacks">＋ Add packs made</button><button class="btn alt" data-act="productForm">＋ Product</button></div>`];
+  <div class="btns" style="margin-bottom:12px"><button class="btn gold" style="flex:1" data-act="addPacks">＋ Add packs made</button><button class="btn alt" data-act="productForm">＋ Product</button></div>
+  <div class="list">${S.products.map(p => `<div class="card" data-go="#product/${p.id}"><div class="between"><span class="row">${thumb(p, 52)}<span><b>${esc(p.name)}</b> <span class="mute">${esc(p.pack)}</span>
+      <div style="margin-top:4px">${p.retail > 0 ? `<span class="mute">${rs(p.retail)}</span> ` : ''}${profitTag(p)}</div></span></span>
+    <span style="text-align:right"><span class="big ${p.stock <= (p.lowAt || 0) ? 'neg' : ''}">${p.stock}</span><div class="mute">packs</div></span></div>
+    ${p.stock <= (p.lowAt || 0) ? '<div class="neg mute" style="margin-top:6px">⚠ Low stock</div>' : ''}${p.retail > 0 && p.cost > 0 ? '' : '<div class="warn mute" style="margin-top:6px">Tap to set price and cost</div>'}</div>`).join('') || empty('No products')}</div>`];
 V.products = V.stock;
 
+const profitBox = (retail, bulk, cost) => {
+  const oh = +S.settings.overheadPerPack || 0, full = cost + oh, pr = retail - full, pb = bulk - full;
+  if (!(cost > 0)) return `<div class="profitbox"><span class="mute">Enter your cost per pack to see your profit.</span></div>`;
+  return `<div class="profitbox ${pr < 0 || pb < 0 ? 'loss' : ''}"><div class="between"><span>Profit per pack — household</span><b class="${pr >= 0 ? 'pos' : 'neg'}" style="font-size:18px">${rs2(pr)}</b></div>
+    <div class="mute" style="text-align:right">${retail ? L.margin(retail, full) + '% margin' : 'set a price'}</div>
+    <div class="between" style="margin-top:6px"><span>Profit per pack — bulk</span><b class="${pb >= 0 ? 'pos' : 'neg'}" style="font-size:18px">${rs2(pb)}</b></div>
+    <div class="mute" style="text-align:right">${bulk ? L.margin(bulk, full) + '% margin' : 'set a price'}</div>
+    ${oh ? `<div class="mute">Includes overhead ${rs2(oh)}/pack from Settings.</div>` : ''}</div>`;
+};
 V.product = id => {
   const p = P(id); if (!p) return ['Product', empty('Not found')];
-  const c = +p.cost || 0, oh = +S.settings.overheadPerPack || 0, full = c + oh, tm = +S.settings.targetMargin || 0;
+  const tm = +S.settings.targetMargin || 0, full = profitOf(p).full;
+  const sold = S.orders.filter(o => o.status === 'delivered').flatMap(o => o.items).filter(i => i.productId === p.id);
+  const soldQty = sold.reduce((a, i) => a + i.qty, 0), earned = sold.reduce((a, i) => a + i.qty * (i.price - i.cost), 0);
   return [p.name, `
-    ${p.img ? `<img src="${p.img}" alt="" style="width:100%;max-height:260px;object-fit:cover;border-radius:12px;margin-bottom:10px">` : ''}<div class="card"><div class="between"><div class="row">${p.img ? '' : thumb(p, 56)}<div><b>${esc(pname(p))}</b><div class="mute">Low-stock alert at ${p.lowAt}</div></div></div><span class="big">${p.stock}</span></div>
-      <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="addPacks" data-id="${p.id}">＋ Add packs made</button><button class="btn alt sm" data-act="productForm" data-id="${p.id}">Edit</button><button class="btn alt sm" data-act="adjust" data-id="${p.id}">Adjust stock</button></div></div>
-    <h2>Costing (per pack)</h2>
-    <div class="card">${c ? `<div class="between"><span>Cost per pack</span><span>${rs2(c)}</span></div>
-      ${oh ? `<div class="between"><span>Overhead (Settings)</span><span>${rs2(oh)}</span></div><div class="between"><b>Full cost</b><b>${rs2(full)}</b></div>` : ''}<hr style="border:0;border-top:1px solid var(--line)">
-      <div class="between"><span>Retail ${rs(p.retail)}</span><span class="${p.retail > full ? 'pos' : 'neg'}">profit ${rs2(p.retail - full)} · ${L.margin(p.retail, full)}%</span></div>
-      <div class="between"><span>Bulk ${rs(p.bulk)}</span><span class="${p.bulk > full ? 'pos' : 'neg'}">profit ${rs2(p.bulk - full)} · ${L.margin(p.bulk, full)}%</span></div>
-      <div class="mute" style="margin-top:6px">For a ${tm}% margin, charge at least <b>${rs(L.priceForMargin(full, tm))}</b></div>`
-      : `<p class="mute">Set this product's cost per pack (Edit) to see profit and margin.</p>`}</div>`];
+    ${p.img ? `<img src="${p.img}" alt="" style="width:100%;max-height:240px;object-fit:cover;border-radius:18px;margin-bottom:12px;box-shadow:var(--sh)">` : ''}
+    <div class="card"><div class="between"><div class="row">${p.img ? '' : thumb(p, 56)}<div><b style="font-size:17px">${esc(p.name)}</b><div class="mute">${esc(p.pack)} · low-stock alert at ${p.lowAt}</div></div></div>
+      <div style="text-align:right"><span class="big">${p.stock}</span><div class="mute">in stock</div></div></div>
+      <div class="btns" style="margin-top:12px"><button class="btn gold sm" data-act="addPacks" data-id="${p.id}">＋ Add packs made</button><button class="btn alt sm" data-act="productForm" data-id="${p.id}">✎ Edit price & cost</button><button class="btn alt sm" data-act="adjust" data-id="${p.id}">Adjust stock</button></div></div>
+    <h2>Price, cost & profit</h2>
+    <div class="card"><div class="kpi" style="grid-template-columns:repeat(3,1fr)">
+        <div><div class="mute">Household</div><b>${p.retail ? rs(p.retail) : '—'}</b></div><div><div class="mute">Bulk</div><b>${p.bulk ? rs(p.bulk) : '—'}</b></div><div><div class="mute">Cost per pack</div><b>${p.cost ? rs2(p.cost) : '—'}</b></div></div>
+      ${profitBox(p.retail, p.bulk, +p.cost || 0)}
+      ${p.cost > 0 && tm ? `<div class="mute" style="margin-top:8px">For a ${tm}% margin, charge at least <b>${rs(L.priceForMargin(full, tm))}</b>.</div>` : ''}</div>
+    ${soldQty ? `<h2>All-time</h2><div class="card kpi"><div><div class="mute">Packs sold</div><b class="big">${soldQty}</b></div><div><div class="mute">Profit earned</div><b class="big pos">${rs(earned)}</b></div></div>` : ''}`];
 };
 A.productForm = d => {
   const p = d.id ? P(d.id) : null;
   let img = p?.img || '';
   const f = sheet(p ? 'Edit product' : 'New product', `
     <label>Photo</label><div class="row"><span id="pimg">${thumb({ ...p, img }, 72)}</span>
-      <div class="grow"><input type="file" name="photo" accept="image/*"><button type="button" class="btn alt sm" data-noimg style="margin-top:6px">Remove photo</button></div></div>
+      <div class="grow btns"><label class="btn alt sm" style="margin:0;color:var(--pri)">📷 Choose photo<input type="file" name="photo" accept="image/*" hidden></label><button type="button" class="btn alt sm" data-noimg>Remove</button></div></div>
     <div class="two"><div><label>Name</label><input name="name" value="${esc(p?.name)}" placeholder="e.g. Shami Kabab"></div><div><label>Pack</label><input name="pack" value="${esc(p?.pack)}" placeholder="e.g. 12 pcs"></div></div>
     <div class="two"><div><label>Retail price</label><input type="number" name="retail" inputmode="decimal" value="${p?.retail || ''}"></div><div><label>Bulk price</label><input type="number" name="bulk" inputmode="decimal" value="${p?.bulk || ''}"></div></div>
-    <div class="two"><div><label>Cost per pack (your cost)</label><input type="number" step="any" name="cost" inputmode="decimal" value="${p?.cost || ''}"></div><div><label>Low-stock alert at</label><input type="number" name="lowAt" value="${p?.lowAt ?? 5}"></div></div>`,
+    <div class="two"><div><label>Cost per pack (your cost)</label><input type="number" step="any" name="cost" inputmode="decimal" value="${p?.cost || ''}"></div><div><label>Low-stock alert at</label><input type="number" name="lowAt" value="${p?.lowAt ?? 5}"></div></div>
+    <div id="pbox"></div>${p ? `<div class="btns" style="margin-top:14px;justify-content:center"><button type="button" class="btn danger sm" data-delp>🗑 Delete product</button></div>` : ''}`,
   fd => {
     const x = { name: need(fd.get('name').trim(), 'Enter a name'), pack: fd.get('pack').trim(), retail: +need(fd.get('retail'), 'Enter retail price'), bulk: +fd.get('bulk') || +fd.get('retail'), cost: +fd.get('cost') || 0, lowAt: +fd.get('lowAt') || 0, img };
     if (p) Object.assign(p, x); else { const n = { id: L.nid(S), stock: 0, ...x }; S.products.push(n); toast('Product added'); go('#product/' + n.id); }
   });
   const show = () => { f.querySelector('#pimg').innerHTML = thumb({ name: f.name.value || p?.name, img }, 72); };
+  const live = () => { f.querySelector('#pbox').innerHTML = profitBox(+f.retail.value || 0, +f.bulk.value || +f.retail.value || 0, +f.cost.value || 0); };
+  f.addEventListener('input', live); live();
+  f.querySelector('[data-delp]')?.addEventListener('click', () => {
+    try { if (!confirm(`Delete ${p.name}?`)) return; L.deleteProduct(S, p.id); closeSheet(); save(); toast('Product deleted'); go('#stock'); }
+    catch (e) { toast(e.message, true); }
+  });
   f.photo.addEventListener('change', async () => { const file = f.photo.files[0]; if (!file) return; try { img = await shrink(file); show(); } catch (e) { toast(e.message, true); } });
   f.querySelector('[data-noimg]').onclick = () => { img = ''; f.photo.value = ''; show(); };
 };
@@ -303,7 +344,7 @@ A.txnDel = d => {
 // ================= MORE =================
 V.more = () => ['More', `<div class="list">${[['#customers', '👥 Customers'], ['#stock', '🧊 Products & prices'], ['#reports', '📊 Reports'], ['#backup', '💾 Backup & restore'], ['#settings', '⚙️ Settings']]
   .map(([h, l]) => `<div class="card" data-go="${h}"><b>${l}</b></div>`).join('')}</div>
-  <div class="card" data-act="checkUpdate"><b>⬆ Check for updates</b><div class="mute">This is build ${window.APP_BUILD || 0}</div></div>
+  <div class="card" data-act="checkUpdate"><b>⬆ Check for updates</b><div class="mute">You have version ${ver(window.APP_BUILD)}</div></div>
   <p class="mute">${S.settings.drive ? `Google Drive backup: ${S.settings.drive.last ? fmtD(S.settings.drive.last) : 'not yet'}` : `Last backup: ${S.settings.lastBackup ? fmtD(S.settings.lastBackup) : '<b class="neg">never — connect Google Drive in Backup</b>'}`}</p>`];
 
 V.customers = () => ['Customers', `<div class="btns" style="margin-bottom:10px"><button class="btn" style="flex:1" data-act="customerForm">＋ New customer</button></div>
@@ -315,9 +356,13 @@ V.customer = id => {
   return [c.name, `<div class="card"><div class="between"><b>${esc(c.name)}</b><span class="tag">${c.type === 'bulk' ? 'bulk' : 'household'}</span></div><div class="mute">${esc(c.phone)}${c.address ? ' · ' + esc(c.address) : ''}</div>
       <div class="between" style="margin-top:8px"><span>Balance</span><span class="big ${b > 0 ? 'neg' : ''}">${rs(b)}</span></div>
       <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="receive" data-c="${c.id}">Receive</button><button class="btn wa sm" data-act="remind" data-c="${c.id}">Remind</button>
-      ${c.phone ? `<a class="btn alt sm" href="tel:${esc(c.phone)}" style="text-decoration:none">Call</a>` : ''}<button class="btn alt sm" data-act="customerForm" data-id="${c.id}">Edit</button><button class="btn alt sm" data-act="reorder" data-id="${c.id}">Repeat last order</button></div></div>
+      ${c.phone ? `<a class="btn alt sm" href="tel:${esc(c.phone)}" style="text-decoration:none">Call</a>` : ''}<button class="btn alt sm" data-act="customerForm" data-id="${c.id}">Edit</button><button class="btn danger sm" data-act="delCustomer" data-id="${c.id}">🗑 Delete</button><button class="btn alt sm" data-act="reorder" data-id="${c.id}">Repeat last order</button></div></div>
     <h2>Orders</h2><div class="list">${os.map(o => `<div class="card" data-go="#order/${o.id}"><div class="between"><span>#${o.no} · ${fmtD(o.status === 'delivered' ? o.deliveredOn : o.due)}</span>${statusTag(o.status)}</div><div class="between"><span class="mute">${o.items.map(i => `${i.qty}× ${esc(P(i.productId)?.name)}`).join(', ')}</span><b>${rs(L.orderTotal(o))}</b></div></div>`).join('') || empty('No orders')}</div>
     <h2>Payments</h2>${pays.length ? `<div class="card"><table>${pays.map(t => `<tr><td>${fmtD(t.date)} <span class="mute">${esc(t.cat)}${t.note ? ' · ' + esc(t.note) : ''}</span></td><td class="n pos">${rs(t.amount)}</td></tr>`).join('')}</table></div>` : empty('No payments')}`];
+};
+A.delCustomer = d => {
+  try { if (!confirm(`Delete ${C(d.id).name}?`)) return; L.deleteCustomer(S, d.id); save(); toast('Customer deleted'); history.back(); }
+  catch (e) { toast(e.message, true); }
 };
 A.customerForm = d => {
   const c = d.id ? C(d.id) : null;
@@ -334,24 +379,58 @@ A.reorder = d => {
   f.delivery.value = last.delivery; f.riderCost.value = last.riderCost; f.dispatchEvent(new Event('input'));
 };
 
-V.reports = () => {
+function repRange(k) {
   const t = L.today(), m0 = t.slice(0, 8) + '01', pm = new Date(m0 + 'T00:00:00Z'); pm.setUTCMonth(pm.getUTCMonth() - 1);
-  const pm0 = pm.toISOString().slice(0, 10), pmEnd = L.addDays(m0, -1);
-  const ranges = { today: ['Today', t, t], week: ['Last 7 days', L.addDays(t, -6), t], month: ['This month', m0, t], last: ['Last month', pm0, pmEnd], all: ['All time', '0000', '9999'] };
-  const [, from, to] = ranges[ui.rep], r = L.report(S, from, to);
-  const items = Object.entries(r.items).sort((a, b) => b[1].profit - a[1].profit);
-  return ['Reports', `<div class="chips">${Object.entries(ranges).map(([k, [l]]) => `<button class="chip ${k === ui.rep ? 'on' : ''}" data-act="rep" data-k="${k}">${l}</button>`).join('')}</div>
-    <div class="kpi"><div class="card"><div class="mute">Sales (${r.orders} orders)</div><div class="big">${rs(r.sales)}</div></div>
-      <div class="card"><div class="mute">Net profit</div><div class="big ${r.net >= 0 ? 'pos' : 'neg'}">${rs(r.net)}</div></div></div>
-    <div class="card" style="margin-top:10px"><div class="between"><span>Sales</span><span>${rs(r.sales)}</span></div>
-      <div class="between"><span>− Cost of goods sold</span><span>${rs(r.cogs)}</span></div><div class="between"><b>Gross profit</b><b>${rs(r.gross)}</b></div>
-      ${Object.entries(r.exp).map(([k, v]) => `<div class="between mute"><span>− ${esc(k)}</span><span>${rs(v)}</span></div>`).join('')}
-      <div class="between"><b>Net profit</b><b class="${r.net >= 0 ? 'pos' : 'neg'}">${rs(r.net)}</b></div></div>
-    <h2>By product</h2>${items.length ? `<div class="card"><table><tr><th>Product</th><th class="n">Packs</th><th class="n">Sales</th><th class="n">Profit</th></tr>
-      ${items.map(([pid, x]) => `<tr><td>${esc(P(pid)?.name)}</td><td class="n">${x.qty}</td><td class="n">${num(x.sales)}</td><td class="n ${x.profit >= 0 ? 'pos' : 'neg'}">${num(x.profit)}</td></tr>`).join('')}</table></div>` : empty('No deliveries in this period.')}
-    <h2>Cash flow</h2><div class="card"><div class="between"><span>Raw materials bought</span><span>${rs(r.purchases)}</span></div>
-      <div class="between"><span>Received from customers</span><span>${rs(r.received)}</span></div><div class="between"><span>Khata outstanding (today)</span><b class="neg">${rs(r.receivable)}</b></div></div>
-    <p class="mute">Profit uses each pack's cost per pack at the time it was delivered. Raw materials spending isn't subtracted again, since each pack's cost already includes it.</p>`];
+  const pm0 = pm.toISOString().slice(0, 10), y0 = t.slice(0, 4) + '-01-01', first = S.orders.map(o => o.deliveredOn).filter(Boolean).sort()[0] || t;
+  return { today: ['Today', t, t], week: ['7 days', L.addDays(t, -6), t], month: ['This month', m0, t], last: ['Last month', pm0, L.addDays(m0, -1)],
+    year: ['This year', y0, t], all: ['All time', first < t ? first : t, t] }[k];
+}
+const prevRange = (from, to) => { const n = Math.round((new Date(to + 'T00:00:00Z') - new Date(from + 'T00:00:00Z')) / 864e5) + 1; return [L.addDays(from, -n), L.addDays(from, -1)]; };
+const delta = (now, before, label) => { const c = L.pctChange(now, before); return c == null || Math.abs(c) > 999 ? '' : `<span class="delta ${c < 0 ? 'down' : ''}">${c >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(c))}% ${label}</span>`; };
+const hbars = (rows, cls = '') => { const max = Math.max(...rows.map(r => r.v), 1);
+  return rows.map(r => `<div class="hbar"><div class="between"><span>${esc(r.name)}</span><span class="mute">${r.note}</span></div><div class="t"><div class="f ${cls}" style="width:${Math.max(2, r.v / max * 100)}%"></div></div></div>`).join(''); };
+V.reports = () => {
+  const [lbl, from, to] = repRange(ui.rep), r = L.report(S, from, to), [pf, pt] = prevRange(from, to), pr = ui.rep === 'all' ? null : L.report(S, pf, pt);
+  const vs = { today: 'vs yesterday', week: 'vs previous 7 days', month: 'vs previous period', last: 'vs month before', year: 'vs previous period' }[ui.rep] || '';
+  const se = L.series(S, from, to), maxS = Math.max(...se.points.map(x => x.sales), 1), every = Math.ceil(se.points.length / 10);
+  const lab = k => se.byMonth ? new Date(k + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'short' }) : String(+k.slice(8));
+  const items = Object.entries(r.items).map(([pid, x]) => ({ name: P(pid)?.name || '?', v: x.sales, note: `${x.qty} packs · profit ${rs(x.profit)}` })).sort((a, b) => b.v - a.v);
+  const custs = Object.entries(r.customers).map(([cid, x]) => ({ name: C(cid)?.name || '?', v: x.sales, note: `${x.orders} order${x.orders > 1 ? 's' : ''} · ${rs(x.sales)}` })).sort((a, b) => b.v - a.v).slice(0, 5);
+  const exps = Object.entries(r.exp).map(([k, v]) => ({ name: k, v, note: rs(v) })).sort((a, b) => b.v - a.v);
+  return ['Reports', `<div class="chips">${['today', 'week', 'month', 'last', 'year', 'all'].map(k => `<button class="chip ${k === ui.rep ? 'on' : ''}" data-act="rep" data-k="${k}">${repRange(k)[0]}</button>`).join('')}</div>
+    <div class="hero" style="padding:16px"><div class="between" style="position:relative;z-index:1"><span style="color:#c9d6e6;font-size:13px">Net profit · ${lbl}</span>${pr ? delta(r.net, pr.net, vs).replace('class="delta', 'style="background:rgba(255,255,255,.15);color:#fff" class="delta') : ''}</div>
+      <div style="font-size:32px;font-weight:800;margin:4px 0 2px;position:relative;z-index:1;color:${r.net < 0 ? '#fca5a5' : '#fff'}">${rs(r.net)}</div>
+      <div style="color:#c9d6e6;font-size:13px;position:relative;z-index:1">${r.sales ? `${r.margin}% of sales kept as profit` : 'No deliveries yet in this period'}${r.net > 0 ? ' · Alhamdulillah' : ''}</div></div>
+    <div class="kpi">
+      <div class="card"><div class="mute">Sales</div><div class="big">${rs(r.sales)}</div>${pr ? delta(r.sales, pr.sales, '') : ''}</div>
+      <div class="card"><div class="mute">Orders delivered</div><div class="big">${r.orders}</div>${pr ? delta(r.orders, pr.orders, '') : ''}</div>
+      <div class="card"><div class="mute">Average order</div><div class="big">${rs(r.avgOrder)}</div></div>
+      <div class="card"><div class="mute">Gross profit</div><div class="big pos">${rs(r.gross)}</div></div>
+      <div class="card"><div class="mute">Cash received</div><div class="big">${rs(r.received)}</div></div>
+      <div class="card"><div class="mute">Khata outstanding</div><div class="big ${r.receivable ? 'neg' : ''}">${rs(r.receivable)}</div></div></div>
+    ${ui.rep === 'today' ? '' : `<h2>Sales ${se.byMonth ? 'by month' : 'by day'}</h2><div class="card"><div class="bars">${se.points.map((x, i) => `<div class="b" title="${x.key}: ${rs(x.sales)}"><div class="s" style="height:${x.sales / maxS * 100}%"></div><div class="l">${i % every ? '&nbsp;' : lab(x.key)}</div></div>`).join('')}</div>
+      <div class="between mute" style="margin-top:8px"><span>Best: ${(b => b.sales ? `${se.byMonth ? lab(b.key) : fmtD(b.key)} · ${rs(b.sales)}` : '—')(se.points.reduce((a, x) => x.sales > a.sales ? x : a, se.points[0]))}</span><span>Total ${rs(r.sales)}</span></div></div>`}
+    <h2>Best-selling products</h2><div class="card">${items.length ? hbars(items) : '<span class="mute">No sales yet.</span>'}</div>
+    <h2>Top customers</h2><div class="card">${custs.length ? hbars(custs, 'g') : '<span class="mute">No sales yet.</span>'}</div>
+    <h2>Profit & loss</h2><div class="card"><table>
+      <tr><td>Sales</td><td class="n">${rs(r.sales)}</td></tr><tr><td>− Cost of packs sold</td><td class="n">${rs(r.cogs)}</td></tr>
+      <tr><td><b>Gross profit</b></td><td class="n"><b>${rs(r.gross)}</b></td></tr>
+      ${Object.entries(r.exp).map(([k, v]) => `<tr><td class="mute">− ${esc(k)}</td><td class="n mute">${rs(v)}</td></tr>`).join('')}
+      <tr><td><b>Net profit</b></td><td class="n"><b class="${r.net >= 0 ? 'pos' : 'neg'}">${rs(r.net)}</b></td></tr></table></div>
+    ${exps.length ? `<h2>Where the money went</h2><div class="card">${hbars(exps, 'r')}</div>` : ''}
+    <h2>Cash flow</h2><div class="card"><div class="between"><span>Received from customers</span><b>${rs(r.received)}</b></div>
+      <div class="between"><span>Raw materials bought</span><b>${rs(r.purchases)}</b></div><div class="between"><span>Other expenses</span><b>${rs(r.expenses)}</b></div></div>
+    <div class="btns"><button class="btn wa" data-act="repShare">Share summary on WhatsApp</button><button class="btn alt" data-act="repCsv">⬇ Report file (Excel)</button></div>
+    <p class="mute">Profit uses each pack's cost at the time it was delivered. Raw materials spending isn't subtracted again, since each pack's cost already includes it.</p>`];
+};
+A.repShare = () => {
+  const [lbl, from, to] = repRange(ui.rep), r = L.report(S, from, to);
+  const top = Object.entries(r.items).sort((a, b) => b[1].sales - a[1].sales).slice(0, 3).map(([pid, x]) => `• ${P(pid)?.name}: ${x.qty} packs`).join('\n');
+  window.open('https://wa.me/?text=' + encodeURIComponent(`*${S.settings.bizName} — ${lbl}*\n(${fmtD(from)} to ${fmtD(to)})\n\nSales: ${rs(r.sales)}\nOrders: ${r.orders}\nGross profit: ${rs(r.gross)}\nExpenses: ${rs(r.expenses)}\n*Net profit: ${rs(r.net)}*\nKhata outstanding: ${rs(r.receivable)}${top ? '\n\nTop products:\n' + top : ''}`), '_blank');
+};
+A.repCsv = async () => {
+  const [, from, to] = repRange(ui.rep);
+  try { await shareFile(`AlWahab-report-${from}_to_${to}.csv`, L.reportCsv(S, from, to), 'text/csv'); } catch (e) { toast('Could not export: ' + e.message, true); }
 };
 A.rep = d => { ui.rep = d.k; render(); };
 
@@ -448,17 +527,17 @@ A.driveRestore = async () => {
   } catch (e) { toast('Could not open Drive: ' + e.message, true); }
 };
 
+// share a file through Android's share sheet (WhatsApp, Drive, Files…); downloads it in a browser
+async function shareFile(name, text, mime) {
+  const Cap = window.Capacitor;
+  if (Cap?.isNativePlatform?.() && Cap.nativePromise) { // no bundler, so call the native plugins through the bridge directly
+    const r = await Cap.nativePromise('Filesystem', 'writeFile', { path: name, data: text, directory: 'CACHE', encoding: 'utf8' });
+    await Cap.nativePromise('Share', 'share', { title: name, files: [r.uri] });
+  } else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click(); }
+}
 A.exportData = async () => {
-  const json = JSON.stringify(S), name = `alwahab-backup-${L.today()}.json`, Cap = window.Capacitor;
-  try {
-    if (Cap?.isNativePlatform?.() && Cap.nativePromise) { // no bundler, so call the native plugins through the bridge directly
-      const r = await Cap.nativePromise('Filesystem', 'writeFile', { path: name, data: json, directory: 'CACHE', encoding: 'utf8' });
-      await Cap.nativePromise('Share', 'share', { title: name, files: [r.uri] });
-    } else {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' })); a.download = name; a.click();
-    }
-    S.settings.lastBackup = L.today(); save(); toast('Backup exported');
-  } catch (e) { toast('Export failed: ' + e.message, true); }
+  try { await shareFile(`alwahab-backup-${L.today()}.json`, JSON.stringify(S), 'application/json'); S.settings.lastBackup = L.today(); save(); toast('Backup exported'); }
+  catch (e) { toast('Export failed: ' + e.message, true); }
 };
 document.addEventListener('change', e => {
   if (e.target.id !== 'imp' || !e.target.files[0]) return;
@@ -477,6 +556,7 @@ document.addEventListener('change', e => {
 V.settings = () => ['Settings', `<form class="card" id="setf"><label>Business name</label><input name="bizName" value="${esc(S.settings.bizName)}">
     <label>Your phone (shown on invoices)</label><input name="phone" value="${esc(S.settings.phone)}">
     <div class="two"><div><label>Overhead per pack (Rs)</label><input type="number" step="any" name="overheadPerPack" value="${S.settings.overheadPerPack || 0}"></div><div><label>Target margin %</label><input type="number" name="targetMargin" value="${S.settings.targetMargin}"></div></div>
+    <label>Daily sales goal (Rs) — shown on the home screen</label><input type="number" name="dailyTarget" value="${S.settings.dailyTarget || ''}" placeholder="e.g. 15000">
     <label>Default delivery charge for new orders (Rs)</label><input type="number" name="defaultDelivery" value="${S.settings.defaultDelivery ?? 50}">
     <p class="mute">Overhead per pack = monthly fixed costs (rent, freezer electricity, salaries) ÷ packs you make a month. Used for pricing only.</p>
     <button class="btn" style="margin-top:12px">Save settings</button></form>
@@ -485,7 +565,7 @@ V.settings = () => ['Settings', `<form class="card" id="setf"><label>Business na
 document.addEventListener('submit', e => {
   if (e.target.id !== 'setf') return; e.preventDefault();
   const fd = new FormData(e.target);
-  act(() => Object.assign(S.settings, { bizName: fd.get('bizName').trim() || 'My Business', phone: fd.get('phone').trim(), overheadPerPack: +fd.get('overheadPerPack') || 0, targetMargin: Math.min(95, +fd.get('targetMargin') || 0), defaultDelivery: Math.max(0, +fd.get('defaultDelivery') || 0) }));
+  act(() => Object.assign(S.settings, { bizName: fd.get('bizName').trim() || 'My Business', phone: fd.get('phone').trim(), overheadPerPack: +fd.get('overheadPerPack') || 0, targetMargin: Math.min(95, +fd.get('targetMargin') || 0), defaultDelivery: Math.max(0, +fd.get('defaultDelivery') || 0), dailyTarget: Math.max(0, +fd.get('dailyTarget') || 0) }));
   toast('Settings saved');
 });
 A.walletForm = d => { const w = d.id ? W(d.id) : null;
@@ -499,7 +579,7 @@ async function checkUpdate(manual) {
     if (!r.ok) throw Error('GitHub answered ' + r.status);
     const rel = await r.json(), n = +String(rel.tag_name || '').replace(/\D/g, ''), apk = (rel.assets || []).find(a => /\.apk$/.test(a.name));
     if (apk && n > (window.APP_BUILD || 0)) { ui.update = { n, url: apk.browser_download_url, notes: rel.body || '' }; render(); }
-    else if (manual) toast(`You have the latest version (build ${window.APP_BUILD || 0})`);
+    else if (manual) toast(`You have the latest version (${ver(window.APP_BUILD)})`);
   } catch (e) { if (manual) toast('Could not check for updates: ' + e.message, true); }
 }
 A.checkUpdate = () => checkUpdate(true);
