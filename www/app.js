@@ -369,7 +369,7 @@ V.backup = () => {
 };
 
 // ---------- Google Drive (drive.file: the app only sees files it created) ----------
-const GOOGLE_WEB_CLIENT_ID = ''; // the "Web application" OAuth client ID from Google Cloud Console
+const GOOGLE_WEB_CLIENT_ID = '769904399223-r9gkrls9oa192fmj0dv584bh24r7e0kh.apps.googleusercontent.com'; // the "Web application" OAuth client ID from Google Cloud Console
 const DRIVE_FOLDER = 'Al Wahab Backups', GAPI = 'https://www.googleapis.com';
 let gTok = null;
 async function driveToken(interactive) {
