@@ -85,6 +85,27 @@ assert.strictEqual(L.pctChange(150, 100), 50); assert.strictEqual(L.pctChange(5,
   assert.deepStrictEqual(L.findCustomers(s3, '12').map(c => c.id), []);            // too short for phone
 }
 
+// WhatsApp order text
+{
+  const sx = L.seed(), id = n => sx.products.find(p => p.name === n).id, got = txt => Object.fromEntries(L.parseOrderText(sx, txt).items.map(i => [sx.products.find(p => p.id === i.productId).name, i.qty]));
+  assert.deepStrictEqual(got('2 shami, 1 aloo paratha, 3 fries'), { 'Shami Kabab': 2, 'Aloo Paratha': 1, 'Frozen Fries': 3 });
+  assert.deepStrictEqual(got('Assalam o alaikum\nShami kabab x2\nchicken cheese paratha 3 packet\nnuggets'), { 'Shami Kabab': 2, 'Chicken Cheese Paratha': 3, 'Nuggets': 1 });
+  assert.deepStrictEqual(got('do chapli kebab aur teen paratha'), { 'Chapli Kabab': 2, 'Sada Paratha': 3 });
+  assert.deepStrictEqual(got('chicken paratha 2 + chicken patty 4 + 1 chips'), { 'Chicken Paratha': 2, 'Chicken Patty': 4, 'Frozen Fries': 1 });
+  assert.deepStrictEqual(got('۲ shami'), { 'Shami Kabab': 2 });
+  assert.deepStrictEqual(got('shami 2, shami 1'), { 'Shami Kabab': 3 });
+  const r2 = L.parseOrderText(sx, '0300-1234567\n2 samosa\n1 alu paratha');
+  assert.strictEqual(r2.phone, '03001234567'); assert.deepStrictEqual(r2.unknown, ['2 samosa']); assert.deepStrictEqual(r2.items, [{ productId: id('Aloo Paratha'), qty: 1 }]);
+}
+// quiet regulars
+{
+  const sq = { customers: [{ id: 1, name: 'Weekly' }, { id: 2, name: 'Recent' }, { id: 3, name: 'Once' }, { id: 4, name: 'Snoozed', snoozeUntil: '2027-01-30' }],
+    orders: [['2026-11-01', 1], ['2026-11-08', 1], ['2026-11-15', 1], ['2026-12-10', 2], ['2026-12-17', 2], ['2026-10-01', 3], ['2026-11-01', 4], ['2026-11-08', 4]]
+      .map(([d, c]) => ({ customerId: c, status: 'delivered', deliveredOn: d })) };
+  const q = L.quietCustomers(sq, '2026-12-19');
+  assert.deepStrictEqual(q.map(x => [x.c.name, x.since, x.gap]), [['Weekly', 34, 7]]);
+}
+
 // week names for weekly Drive backups
 assert.strictEqual(L.isoWeek('2026-12-19'), '2026-W51');
 assert.strictEqual(L.isoWeek('2027-01-01'), '2026-W53'); // Friday -> still 2026's week 53

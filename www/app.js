@@ -97,7 +97,7 @@ V.orders = () => {
   const chips = [['open', 'Open'], ['delivered', 'Delivered'], ['cancelled', 'Cancelled'], ['all', 'All']]
     .map(([k, l]) => `<button class="chip ${k === f ? 'on' : ''}" data-act="ofilter" data-k="${k}">${l}</button>`).join('');
   const t = L.today();
-  return [S.settings.bizName, `${hero()}${playerCard()}<div class="btns" style="margin-bottom:12px"><button class="btn gold" style="flex:1" data-act="newOrder">＋ New order</button></div>
+  return [S.settings.bizName, `${hero()}${playerCard()}<div class="btns" style="margin-bottom:12px"><button class="btn gold" style="flex:1" data-act="newOrder">＋ New order</button><button class="btn wa" data-act="waOrderNew">📋 From WhatsApp</button></div>${quietCard()}
     <div class="chips">${chips}</div>
     <div class="list">${list.map(o => {
       const c = C(o.customerId);
@@ -197,11 +197,32 @@ audio.addEventListener('ended', () => {
 
 A.ofilter = d => { ui.of = d.k; render(); };
 A.newOrder = () => orderForm();
+A.waOrderNew = () => orderForm(null, null, true);
+function quietCard() {
+  const q = L.quietCustomers(S, L.today()); if (!q.length) return '';
+  return `<div class="card" style="border-color:#fde68a;background:#fffbeb"><div class="between"><b>😴 Haven't ordered lately</b><span class="tag" style="background:#fef3c7;color:#92400e">${q.length}</span></div>
+    <div class="mute" style="margin-bottom:4px">Regulars who usually order often. A friendly message brings them back.</div>
+    ${q.slice(0, ui.quietAll ? 50 : 3).map(x => `<div class="between" style="padding:8px 0;border-top:1px solid #fde68a"><div data-go="#customer/${x.c.id}" style="cursor:pointer"><b>${esc(x.c.name)}</b>
+      <div class="mute">Last order ${x.since} days ago · usually every ${x.gap} day${x.gap > 1 ? 's' : ''}</div></div>
+      <div class="btns" style="flex-wrap:nowrap"><button class="btn wa sm" data-act="nudge" data-c="${x.c.id}">Message</button><button class="btn alt sm" data-act="snooze" data-c="${x.c.id}" title="Hide for 2 weeks">✕</button></div></div>`).join('')}
+    ${q.length > 3 && !ui.quietAll ? `<button class="chip" data-act="quietAll">Show all ${q.length}</button>` : ''}</div>`;
+}
+A.quietAll = () => { ui.quietAll = true; render(); };
+A.snooze = d => act(() => { C(d.c).snoozeUntil = L.addDays(L.today(), 14); });
+A.nudge = d => {
+  const c = C(d.c), last = S.orders.filter(o => o.customerId === c.id && o.status === 'delivered').sort((a, b) => b.id - a.id)[0];
+  const usual = last ? last.items.map(i => `${i.qty}× ${P(i.productId)?.name}`).join(', ') : '';
+  openWA(c.phone, `Assalam o Alaikum ${c.name}! 😊\nHope you're well. Fresh stock is ready at *${S.settings.bizName}*.${usual ? `\nShall we deliver your usual — ${usual}?` : ''}\nJust reply and we'll bring it today, In sha Allah.`);
+  c.snoozeUntil = L.addDays(L.today(), 7); save(); render();
+};
 
-function orderForm(o, again) { // again: a past order to repeat for its customer
+function orderForm(o, again, paste) { // again: a past order to repeat; paste: open the WhatsApp box
   if (!S.products.length) return toast('Add a product first (Stock → Products)', true);
   const cur = o ? Object.fromEntries(o.items.map(i => [i.productId, i])) : {};
   const f = sheet(o ? `Edit order #${o.no}` : 'New order', `
+    ${o ? '' : `<div class="card" style="margin:8px 0 4px;padding:10px;background:#f0fdf4;border-color:#bbf7d0"><div class="between"><b>📋 Order from WhatsApp</b><button type="button" class="chip" data-wa-toggle>${paste ? 'Hide' : 'Paste message'}</button></div>
+      <div id="wabox" ${paste ? '' : 'hidden'}><textarea name="watext" rows="4" placeholder="Paste the customer's message, e.g.&#10;2 shami, 1 aloo paratha, 3 fries&#10;0300 1234567" style="margin-top:8px"></textarea>
+      <button type="button" class="btn wa sm" data-wa-fill style="margin-top:8px">Fill order</button><div id="wares" class="mute" style="margin-top:6px"></div></div></div>`}
     <label>Customer — type phone number or name</label>
     <input name="cq" inputmode="search" autocomplete="off" placeholder="03xx xxxxxxx or name" value="${o ? esc(C(o.customerId)?.name) : ''}">
     <input type="hidden" name="customerId" value="${o?.customerId || ''}"><div id="csug"></div>
@@ -276,6 +297,17 @@ function orderForm(o, again) { // again: a past order to repeat for its customer
     }
   });
   if (o) showPicked();
+  f.querySelector('[data-wa-toggle]')?.addEventListener('click', e => { const b = f.querySelector('#wabox'); b.hidden = !b.hidden; e.target.textContent = b.hidden ? 'Paste message' : 'Hide'; if (!b.hidden) f.watext.focus(); });
+  f.querySelector('[data-wa-fill]')?.addEventListener('click', () => {
+    const r = L.parseOrderText(S, f.watext.value), res = f.querySelector('#wares');
+    if (!r.items.length && !r.phone) { res.innerHTML = '<span class="neg">Couldn\'t find any of your products in that message.</span>'; return; }
+    S.products.forEach(p => { f['q_' + p.id].value = 0; });
+    r.items.forEach(i => { f['q_' + i.productId].value = i.qty; });
+    if (r.phone && !f.customerId.value) { const known = S.customers.find(c => L.phoneKey(c.phone) === r.phone); if (known) pick(known); else { f.cq.value = r.phone; search(); } }
+    res.innerHTML = `<span class="pos">✓ Filled ${r.items.map(i => `${i.qty}× ${esc(P(i.productId).name)}`).join(', ') || 'customer'}</span>`
+      + (r.unknown.length ? `<div class="warn">Couldn't read: ${r.unknown.map(esc).join(' · ')}</div>` : '') + '<div>Check the items below, then save.</div>';
+    upd();
+  });
   if (again) { again.items.forEach(i => { if (f['q_' + i.productId]) f['q_' + i.productId].value = i.qty; }); pick(C(again.customerId)); }
   f.addEventListener('input', upd);
   f.addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (!b) return; const i = b.parentNode.querySelector('input'); i.value = Math.max(0, (+i.value || 0) + +b.dataset.d); upd(); });
@@ -346,11 +378,62 @@ const profitOf = p => { const full = (+p.cost || 0) + (+S.settings.overheadPerPa
 const profitTag = p => !(p.cost > 0 && p.retail > 0) ? '' : (x => `<span class="tag ${x >= 0 ? 'profit' : 'loss'}">${x >= 0 ? 'Profit' : 'Loss'} ${rs(Math.abs(x))}/pack</span>`)(profitOf(p).retail);
 V.stock = () => ['Stock', `
   <div class="btns" style="margin-bottom:12px"><button class="btn gold" style="flex:1" data-act="addPacks">＋ Add packs made</button><button class="btn alt" data-act="productForm">＋ Product</button></div>
+  <button class="btn wa" style="width:100%;margin-bottom:12px" data-act="priceList">📤 Share price list</button>
   <div class="list">${S.products.map(p => `<div class="card" data-go="#product/${p.id}"><div class="between"><span class="row">${thumb(p, 52)}<span><b>${esc(p.name)}</b> <span class="mute">${esc(p.pack)}</span>
       <div style="margin-top:4px">${p.retail > 0 ? `<span class="mute">${rs(p.retail)}</span> ` : ''}${profitTag(p)}</div></span></span>
     <span style="text-align:right"><span class="big ${p.stock <= (p.lowAt || 0) ? 'neg' : ''}">${p.stock}</span><div class="mute">packs</div></span></div>
     ${p.stock <= (p.lowAt || 0) ? '<div class="neg mute" style="margin-top:6px">⚠ Low stock</div>' : ''}${p.retail > 0 && p.cost > 0 ? '' : '<div class="warn mute" style="margin-top:6px">Tap to set price and cost</div>'}</div>`).join('') || empty('No products')}</div>`];
 V.products = V.stock;
+
+// ---------- price list: an image with photos (for WhatsApp status) or a text message ----------
+const plItems = bulk => S.products.filter(p => (bulk ? p.bulk : p.retail) > 0);
+function priceText(bulk) {
+  const free = +(S.settings.freeDeliveryOver ?? 3000) || 0;
+  return [`*${S.settings.bizName}*`, `${bulk ? 'Wholesale' : ''} Price list${bulk ? ' (shops & bulk)' : ''} 🧊`.trim(), '',
+    ...plItems(bulk).map(p => `• ${p.name} (${p.pack}) — *${rs(bulk ? p.bulk : p.retail)}*`), '',
+    free ? `🚚 Free delivery on orders of ${rs(free)} or more` : '', `📞 Order on WhatsApp${S.settings.phone ? ': ' + S.settings.phone : ''}`].filter((x, i, a) => x || a[i - 1]).join('\n');
+}
+async function priceImage(bulk) {
+  const items = plItems(bulk), W = 1080, row = 150, top = 300, H = top + items.length * row + 190, c = document.createElement('canvas');
+  c.width = W; c.height = H; const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#0b2545'); bg.addColorStop(1, '#13406b'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.fillStyle = '#f3dfa2'; g.font = '56px "Noto Naskh Arabic", serif'; g.fillText('بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ', W / 2, 95);
+  g.fillStyle = '#fff'; g.font = '700 58px system-ui, sans-serif'; g.fillText(S.settings.bizName, W / 2, 185);
+  g.fillStyle = '#c9d6e6'; g.font = '34px system-ui, sans-serif'; g.fillText(bulk ? 'Wholesale price list' : 'Price list', W / 2, 240);
+  const img = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; });
+  for (const [k, p] of items.entries()) {
+    const y = top + k * row;
+    g.fillStyle = 'rgba(255,255,255,.08)'; g.beginPath(); g.roundRect(50, y, W - 100, row - 20, 26); g.fill();
+    const pic = p.img && await img(p.img);
+    g.save(); g.beginPath(); g.roundRect(70, y + 10, 110, 110, 20); g.clip();
+    if (pic) { const sc = Math.max(110 / pic.width, 110 / pic.height); g.drawImage(pic, 125 - pic.width * sc / 2, y + 65 - pic.height * sc / 2, pic.width * sc, pic.height * sc); }
+    else { g.fillStyle = '#c8a24a'; g.fillRect(70, y + 10, 110, 110); g.fillStyle = '#fff'; g.font = '700 54px system-ui'; g.fillText(p.name[0].toUpperCase(), 125, y + 85); }
+    g.restore();
+    g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = '600 42px system-ui, sans-serif'; g.fillText(p.name, 210, y + 62);
+    g.fillStyle = '#c9d6e6'; g.font = '32px system-ui, sans-serif'; g.fillText(p.pack, 210, y + 105);
+    g.textAlign = 'right'; g.fillStyle = '#f3dfa2'; g.font = '700 48px system-ui, sans-serif'; g.fillText(rs(bulk ? p.bulk : p.retail), W - 80, y + 82); g.textAlign = 'center';
+  }
+  const free = +(S.settings.freeDeliveryOver ?? 3000) || 0, fy = top + items.length * row + 50;
+  g.fillStyle = '#fff'; g.font = '600 36px system-ui, sans-serif'; if (free) g.fillText(`🚚 Free delivery on ${rs(free)}+`, W / 2, fy);
+  g.fillStyle = '#c9d6e6'; g.font = '34px system-ui, sans-serif'; g.fillText(`Order on WhatsApp${S.settings.phone ? ': ' + S.settings.phone : ''}`, W / 2, fy + 60);
+  return c.toDataURL('image/jpeg', .9);
+}
+A.priceList = () => {
+  const f = sheet('Share price list', `<div class="chips"><button type="button" class="chip on" data-pt="0">Household prices</button><button type="button" class="chip" data-pt="1">Bulk / shop prices</button></div>
+    <img id="plimg" alt="Price list preview" style="width:100%;border-radius:14px;box-shadow:var(--sh);min-height:120px;background:#0b2545">
+    <div class="btns" style="margin-top:12px"><button type="button" class="btn wa" data-share="img">📷 Share image (status)</button><button type="button" class="btn alt" data-share="text">💬 Send as text</button></div>
+    ${S.settings.phone ? '' : '<p class="mute">Tip: add your phone number in Settings so it shows on the list.</p>'}`);
+  let bulk = false;
+  const draw = async () => { f.querySelectorAll('[data-pt]').forEach(b => b.classList.toggle('on', +b.dataset.pt === +bulk)); f.querySelector('#plimg').src = await priceImage(bulk); };
+  f.addEventListener('click', async e => {
+    const t = e.target.closest('[data-pt]'); if (t) { bulk = t.dataset.pt === '1'; draw(); }
+    const sh = e.target.closest('[data-share]')?.dataset.share;
+    if (sh === 'text') window.open('https://wa.me/?text=' + encodeURIComponent(priceText(bulk)), '_blank');
+    if (sh === 'img') try { await shareImage(`AlWahab-price-list${bulk ? '-bulk' : ''}.jpg`, f.querySelector('#plimg').src, priceText(bulk)); } catch (err) { toast('Could not share: ' + err.message, true); }
+  });
+  if (!plItems(false).length) toast('Set prices on your products first', true);
+  draw();
+};
 
 const profitBox = (retail, bulk, cost) => {
   const oh = +S.settings.overheadPerPack || 0, full = cost + oh, pr = retail - full, pb = bulk - full;
@@ -658,6 +741,13 @@ async function shareFile(name, text, mime) {
     const r = await Cap.nativePromise('Filesystem', 'writeFile', { path: name, data: text, directory: 'CACHE', encoding: 'utf8' });
     await Cap.nativePromise('Share', 'share', { title: name, files: [r.uri] });
   } else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click(); }
+}
+async function shareImage(name, dataUrl, text) { // base64 image -> Android share sheet (WhatsApp, status…); download in a browser
+  const Cap = window.Capacitor;
+  if (Cap?.isNativePlatform?.() && Cap.nativePromise) {
+    const r = await Cap.nativePromise('Filesystem', 'writeFile', { path: name, data: dataUrl.split(',')[1], directory: 'CACHE' });
+    await Cap.nativePromise('Share', 'share', { title: name, text, files: [r.uri] });
+  } else { const a = document.createElement('a'); a.href = dataUrl; a.download = name; a.click(); }
 }
 A.exportData = async () => {
   try { await shareFile(`alwahab-backup-${L.today()}.json`, JSON.stringify(S), 'application/json'); S.settings.lastBackup = L.today(); save(); toast('Backup exported'); }

@@ -174,6 +174,49 @@ const L = (() => {
     }).filter(x => x.score).sort((a, b) => b.score - a.score || a.c.name.localeCompare(b.c.name)).map(x => x.c);
   }
 
+  // ---------- order from a WhatsApp message ----------
+  // "2 shami, 1 aloo paratha\nfries x3" -> items. Numbers can be before or after the item; Urdu digits and ek/do/teen work too.
+  const SYN = { kebab: 'kabab', kabob: 'kabab', kebabs: 'kabab', kababs: 'kabab', nugget: 'nuggets', chips: 'fries', fry: 'fries', patties: 'patty', pattys: 'patty',
+    burger: 'patty', cheez: 'cheese', alu: 'aloo', alo: 'aloo', potato: 'aloo', plain: 'sada', simple: 'sada', chkn: 'chicken', chk: 'chicken', parathas: 'paratha', prathas: 'paratha', paratha: 'paratha', pratha: 'paratha', parotha: 'paratha' };
+  const WORDNUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, ek: 1, do: 2, teen: 3, char: 4, chaar: 4, panch: 5, paanch: 5, chay: 6, chey: 6, saat: 7, aath: 8, nau: 9, das: 10, dozen: 12, darjan: 12 };
+  const FILLER = new Set(['salam', 'assalam', 'asalam', 'aoa', 'alaikum', 'alaykum', 'walaikum', 'o', 'hi', 'hello', 'sir', 'ji', 'jee', 'x', 'pack', 'packs', 'packet', 'packets', 'pkt', 'pkts', 'pc', 'pcs', 'piece', 'pieces', 'box', 'boxes', 'please', 'plz', 'pls', 'and', 'aur', 'or', 'bhai', 'bhejo', 'bhej', 'dein', 'de', 'dena', 'chahiye', 'need', 'want', 'send', 'order', 'of', 'the', 'a', 'kg', 'g', 'gm', 'grams', 'family']);
+  const tokens = str => String(str).toLowerCase().replace(/[٠-٩۰-۹]/g, d => '0123456789'['٠١٢٣٤٥٦٧٨٩'.indexOf(d) + 1 ? '٠١٢٣٤٥٦٧٨٩'.indexOf(d) : '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)])
+    .replace(/(\d)\s*x\b/g, '$1 ').replace(/\bx\s*(\d)/g, ' $1').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean).map(t => SYN[t] || t);
+  const tokMatch = (t, p) => t === p || (t.length >= 4 && p.startsWith(t)) || (p.length >= 4 && t.startsWith(p));
+  function parseOrderText(s, text) {
+    const raw = String(text || ''), phoneM = raw.replace(/[\s-]/g, '').match(/(\+?92|0)3\d{9}/);
+    const lines = raw.split(/\n|,|;|\+|&|\band\b|\baur\b/i).map(x => x.trim()).filter(Boolean);
+    const prodToks = s.products.map(p => ({ p, toks: tokens(p.name) }));
+    const qty = {}, unknown = [];
+    for (const line of lines) {
+      if (/(\+?92|0)3\d{2}[\s-]?\d{7}/.test(line.replace(/\s/g, ''))) continue; // the phone number line
+      const tk = tokens(line); let n = null; const words = [];
+      for (const t of tk) { if (/^\d+$/.test(t) && n == null && +t < 1000) n = +t; else if (WORDNUM[t] && n == null) n = WORDNUM[t]; else if (!FILLER.has(t) && !/^\d+$/.test(t)) words.push(t); }
+      if (!words.length) continue;
+      let best = null;
+      for (const { p, toks } of prodToks) {
+        const hit = toks.filter(pt => words.some(w => tokMatch(w, pt))).length;
+        if (!hit) continue;
+        const sc = [hit, -(toks.length - hit)];
+        if (!best || sc[0] > best.sc[0] || (sc[0] === best.sc[0] && sc[1] > best.sc[1])) best = { p, sc };
+      }
+      if (best) qty[best.p.id] = (qty[best.p.id] || 0) + (n || 1); else unknown.push(line);
+    }
+    return { items: Object.entries(qty).map(([pid, q]) => ({ productId: +pid, qty: q })), unknown, phone: phoneM ? phoneKey(phoneM[0]) : '' };
+  }
+
+  // ---------- customers who stopped ordering ----------
+  // regulars (2+ orders, usually every ≤ 14 days) whose last order is overdue: at least 14 days and twice their usual gap
+  function quietCustomers(s, today) {
+    const days = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 864e5);
+    return s.customers.map(c => {
+      const ds = s.orders.filter(o => o.customerId === c.id && o.status === 'delivered').map(o => o.deliveredOn).sort();
+      if (ds.length < 2 || (c.snoozeUntil && c.snoozeUntil > today)) return null;
+      const gap = days(ds[0], ds.at(-1)) / (ds.length - 1), since = days(ds.at(-1), today);
+      return gap <= 14 && since >= Math.max(14, 2 * gap) ? { c, since, gap: Math.max(1, Math.round(gap)), last: ds.at(-1) } : null;
+    }).filter(Boolean).sort((a, b) => b.since - a.since);
+  }
+
   // ---------- misc ----------
   function waLink(phone, text) {
     let d = String(phone || '').replace(/\D/g, '');
@@ -193,6 +236,6 @@ const L = (() => {
   }
 
   return { today, addDays, byId, nid, r2, packCost, recipeCost, margin, priceForMargin,
-    addTxn, walletBalance, orderTotal, orderPaid, orderCost, newOrder, deliver, deleteOrder, deleteCustomer, deleteProduct, customerBalance, OPEN, phoneKey, findCustomers, report, series, pctChange, isoWeek, reportCsv, waLink, seed };
+    addTxn, walletBalance, orderTotal, orderPaid, orderCost, newOrder, deliver, deleteOrder, deleteCustomer, deleteProduct, customerBalance, OPEN, phoneKey, findCustomers, parseOrderText, quietCustomers, report, series, pctChange, isoWeek, reportCsv, waLink, seed };
 })();
 if (typeof module !== 'undefined') module.exports = L;
