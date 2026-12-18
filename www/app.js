@@ -499,7 +499,7 @@ A.productForm = d => {
     try { if (!confirm(`Delete ${p.name}?`)) return; L.deleteProduct(S, p.id); closeSheet(); save(); toast('Product deleted'); go('#stock'); }
     catch (e) { toast(e.message, true); }
   });
-  f.photo.addEventListener('change', async () => { const file = f.photo.files[0]; if (!file) return; try { img = await shrink(file); show(); } catch (e) { toast(e.message, true); } });
+  f.photo.addEventListener('change', async () => { const file = f.photo.files[0]; if (!file) return; try { img = await shrink(file, 900); show(); } catch (e) { toast(e.message, true); } });
   f.querySelector('[data-noimg]').onclick = () => { img = ''; f.photo.value = ''; show(); };
 };
 A.addPacks = d => {
@@ -786,8 +786,8 @@ async function stRender(post, scale = 1, photoSrc) { // photoSrc: an unsaved pho
   }
   g.fillStyle = bg; g.fillRect(0, 0, W, H);
   const pic = src && await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; });
-  if (pic) { const sc = Math.max(W / pic.width, (H * .72) / pic.height); g.drawImage(pic, (W - pic.width * sc) / 2, (H * .72 - pic.height * sc) / 2, pic.width * sc, pic.height * sc); }
-  if (pic) { const fade = g.createLinearGradient(0, H * .45, 0, H); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(.42, bg); fade.addColorStop(1, bg); g.fillStyle = fade; g.fillRect(0, H * .45, W, H * .55); }
+  if (pic) { const sc = Math.max(W / pic.width, H / pic.height); g.drawImage(pic, (W - pic.width * sc) / 2, (H - pic.height * sc) / 2, pic.width * sc, pic.height * sc); } // full-screen photo
+  if (pic) { const fade = g.createLinearGradient(0, H * .58, 0, H); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(.5, bg + 'd9'); fade.addColorStop(1, bg); g.fillStyle = fade; g.fillRect(0, H * .58, W, H * .42); }
   else { // no photo: a soft glow with a gold badge, so the picture never looks empty
     const glow = g.createRadialGradient(W / 2, H * .33, 10 * scale, W / 2, H * .33, W * .75); glow.addColorStop(0, 'rgba(255,255,255,.16)'); glow.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = glow; g.fillRect(0, 0, W, H);
     g.fillStyle = 'rgba(255,255,255,.85)'; g.font = `${60 * scale}px "Noto Naskh Arabic", serif`; g.textAlign = 'center'; g.fillText('بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ', W / 2, H * .12);
@@ -795,7 +795,7 @@ async function stRender(post, scale = 1, photoSrc) { // photoSrc: an unsaved pho
     g.fillStyle = bg; g.font = `800 ${W * .2}px system-ui, sans-serif`; g.textBaseline = 'middle'; g.fillText(((post.title || S.settings.bizName).trim()[0] || '★').toUpperCase(), W / 2, H * .385); g.textBaseline = 'alphabetic';
   }
   const wrap = (text, font, max) => { g.font = font; const out = []; let line = ''; for (const w of String(text).split(/\s+/)) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > max && line) { out.push(line); line = w; } else line = t; } if (line) out.push(line); return out; };
-  g.textAlign = 'center'; let y = H * .74;
+  g.textAlign = 'center'; let y = pic ? H * .8 : H * .74;
   g.fillStyle = accent; for (const l of wrap(post.title || '', `800 ${92 * scale}px system-ui, sans-serif`, W * .86).slice(0, 3)) { g.fillText(l, W / 2, y); y += 104 * scale; }
   g.fillStyle = '#fff'; y += 10 * scale; for (const l of wrap(post.sub || '', `500 ${52 * scale}px system-ui, sans-serif`, W * .84).slice(0, 3)) { g.fillText(l, W / 2, y); y += 66 * scale; }
   g.fillStyle = 'rgba(255,255,255,.75)'; g.font = `600 ${40 * scale}px system-ui, sans-serif`;
@@ -811,7 +811,7 @@ V.status = () => {
       <div class="mute">Make posts below, then tap <b>Post to WhatsApp Status</b> → choose <b>WhatsApp</b> → <b>My status</b> → <b>Send</b>. All ticked posts go up one after another.</div></div>
     <div class="btns" style="margin-bottom:12px"><button class="btn gold" style="flex:1" data-act="stEdit">＋ New post</button><button class="btn alt" data-act="stFromProducts">✨ From my products</button></div>
     <div class="btns" style="margin:-4px 0 12px"><button class="btn alt sm" data-act="stMenu">📋 Add menu (price list)</button><button class="btn alt sm" data-act="stMenu" data-bulk="1">📋 Add bulk menu</button><button class="btn alt sm" data-act="stEdit" data-offer="1">🎉 Add offer</button></div>
-    ${posts.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${posts.map((p, i) => `<div class="tile ${p.on !== false ? 'has' : ''}" style="padding:8px">
+    ${posts.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${posts.map((p, i) => `<div class="tile ${p.on !== false ? 'has' : ''}" style="padding:8px">
       <img data-stimg="${p.id}" alt="" style="width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:10px;background:${(THEMES[p.theme] || THEMES.navy)[0]}" data-act="stEdit" data-id="${p.id}">
       <div class="between" style="margin-top:6px"><label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" data-ston="${p.id}" ${p.on !== false ? 'checked' : ''} style="width:auto"> Post</label>
         <span>${p.kind === 'menu' ? `<button class="chip" style="padding:3px 8px" data-act="stDel" data-id="${p.id}">🗑</button>` : ''}<button class="chip" style="padding:3px 8px" data-act="stMove" data-id="${p.id}" data-d="-1" ${i ? '' : 'disabled'}>↑</button><button class="chip" style="padding:3px 8px" data-act="stMove" data-id="${p.id}" data-d="1" ${i < posts.length - 1 ? '' : 'disabled'}>↓</button></span></div></div>`).join('')}</div>`
