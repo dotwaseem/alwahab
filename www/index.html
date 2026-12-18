@@ -83,6 +83,9 @@ input:focus,select:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(31,12
 .pbtn{width:48px;height:48px;border-radius:50%;border:0;flex:none;font-size:17px;color:#fff;background:linear-gradient(135deg,#d8b45a,#b8872c);box-shadow:0 4px 12px rgba(184,135,44,.35)}
 .ptrack{height:6px;border-radius:6px;background:#efe6cc;margin:8px 0 3px;cursor:pointer;overflow:hidden}
 .pfill{height:100%;background:linear-gradient(90deg,#c8a24a,#0b2545);border-radius:6px}
+#ytdock{position:fixed;left:8px;right:8px;bottom:calc(68px + env(safe-area-inset-bottom));z-index:6;display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #ecdcb0;border-radius:16px;padding:8px;box-shadow:0 8px 24px rgba(11,37,69,.2);max-width:744px;margin:auto}
+#ytdock iframe{width:160px;height:90px;border:0;border-radius:10px;flex:none;background:#000}
+body.docked main{padding-bottom:200px}
 /* report bars */
 .bars{display:flex;align-items:flex-end;gap:3px;height:120px;padding-top:6px}
 .bars .b{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-width:0;height:100%}

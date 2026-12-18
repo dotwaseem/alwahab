@@ -118,51 +118,64 @@ function hero() {
       : `<div class="goal" style="text-align:center"><button class="btn sm" style="background:rgba(255,255,255,.14);box-shadow:none" data-go="#settings">🎯 Set a daily sales goal</button></div>`}
     <div class="quote">“${QUOTES[day % QUOTES.length]}”</div></div>`;
 }
-// ---------- Quran player: Arabic (mp3quran.net), with Urdu translation (archive.org), and your own saved recitations ----------
-const SURAHS = [[1, 'Al-Fatiha', 'الفاتحة'], [36, 'Ya-Sin', 'يس'], [55, 'Ar-Rahman', 'الرحمن'], [56, "Al-Waqi'ah", 'الواقعة'], [67, 'Al-Mulk', 'الملك'],
-  [18, 'Al-Kahf', 'الكهف'], [73, 'Al-Muzzammil', 'المزمل'], [78, 'An-Naba', 'النبأ'], [2, 'Al-Baqarah', 'البقرة'], [112, 'Al-Ikhlas', 'الإخلاص'], [113, 'Al-Falaq', 'الفلق'], [114, 'An-Nas', 'الناس']];
-const URDU = [[55, 'Ar-Rahman', 'الرحمن', '055s-Rahman'], [2, 'Al-Baqarah', 'البقرة', '002s-Baqarah']]; // archive.org "Holy Quran with Urdu Translation"
-const RECITERS = [['afs', 'Mishary Alafasy', 'https://server8.mp3quran.net/afs/'], ['basit', 'Abdul Basit', 'https://server7.mp3quran.net/basit/'], ['sds', 'Abdul Rahman Al-Sudais', 'https://server11.mp3quran.net/sds/']];
+// ---------- Quran player: two recitations with Urdu translation (YouTube's own embedded player) + your own saved MP3s ----------
+const YT = [['rdF2aV1YwCM', 'Surah Ar-Rahman', 'الرحمن', 'With Urdu translation · Quran For Kids'], ['De8PxXD2nCQ', 'Surah Al-Baqarah', 'البقرة', 'With Urdu translation · The Quran DVD']];
 const audio = new Audio(); audio.preload = 'none';
-const pl = { err: '', loaded: '' }; // loaded: the track key now in the audio element
-const plPrefs = () => { const p = S.settings.player ||= { track: 'ar:55', reciter: 'afs', repeat: false }; if (!p.track) p.track = 'ar:' + (p.surah || 55); return p; };
+const pl = { err: '', loaded: '', yt: '' }; // loaded: saved track now in the audio element; yt: video now in the dock
+const plPrefs = () => { const p = S.settings.player ||= { track: 'yt:' + YT[0][0], repeat: false }; if (!/^(yt|my):/.test(p.track || '')) p.track = 'yt:' + YT[0][0]; return p; };
 const myTracks = () => S.settings.myTracks ||= [];
 const mmss = t => isFinite(t) ? `${Math.floor(t / 3600) ? Math.floor(t / 3600) + ':' + String(Math.floor(t % 3600 / 60)).padStart(2, '0') : Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '0:00';
 function plInfo(key = plPrefs().track) {
-  const [kind, id] = key.split(':'), rec = RECITERS.find(x => x[0] === plPrefs().reciter) || RECITERS[0], ar = n => `<span style="font-family:'Noto Naskh Arabic',serif">${n}</span>`;
-  if (kind === 'ur') { const u = URDU.find(x => x[0] === +id) || URDU[0]; return { title: `Surah ${u[1]} ${ar(u[2])}`, sub: 'With Urdu translation', url: `https://archive.org/download/HolyQuranWithUrduTranslation/${u[3]}.mp3` }; }
+  const [kind, id] = key.split(':'), ar = n => `<span style="font-family:'Noto Naskh Arabic',serif">${n}</span>`;
   if (kind === 'my') { const m = myTracks().find(x => x.id === +id); return m ? { title: esc(m.name), sub: m.kind === 'file' ? 'Saved on this phone · plays offline' : 'Your link', my: m } : null; }
-  const sr = SURAHS.find(x => x[0] === +id) || SURAHS[2];
-  return { title: `Surah ${sr[1]} ${ar(sr[2])}`, sub: rec[1], url: rec[2] + String(sr[0]).padStart(3, '0') + '.mp3' };
+  const y = YT.find(x => x[0] === id) || YT[0];
+  return { title: `${y[1]} ${ar(y[2])}`, sub: y[3], yt: y[0] };
 }
 function playerCard() {
-  const p = plPrefs(), info = plInfo() || plInfo(p.track = 'ar:55'), playing = !audio.paused, isAr = p.track.startsWith('ar:');
-  return `<div class="card player"><div class="row"><button class="pbtn" data-act="plToggle" aria-label="${playing ? 'Pause' : 'Play'}">${playing ? '❚❚' : '▶'}</button>
+  const p = plPrefs(), info = plInfo() || plInfo(p.track = 'yt:' + YT[0][0]), playing = info.yt ? pl.yt === info.yt : !audio.paused;
+  return `<div class="card player"><div class="row"><button class="pbtn" data-act="plToggle" aria-label="${playing ? 'Stop' : 'Play'}">${playing ? (info.yt ? '■' : '❚❚') : '▶'}</button>
     <div class="grow"><div style="font-weight:700">${info.title}</div><div class="mute">${esc(info.sub)}${pl.err ? ` · <span class="neg">${esc(pl.err)}</span>` : ''}</div>
-      <div class="ptrack" data-act="plSeek"><div class="pfill" id="pfill" style="width:${audio.duration ? audio.currentTime / audio.duration * 100 : 0}%"></div></div>
-      <div class="between mute" style="font-size:11.5px"><span id="pcur">${mmss(audio.currentTime)}</span><span id="pdur">${mmss(audio.duration)}</span></div></div></div>
-    <div class="row" style="margin-top:8px;gap:6px">
-      <select data-pl="track" style="flex:1.4;padding:8px"><optgroup label="Arabic recitation">${SURAHS.map(x => opt('ar:' + x[0], `${x[0]}. ${x[1]}`, p.track)).join('')}</optgroup>
-        <optgroup label="With Urdu translation">${URDU.map(x => opt('ur:' + x[0], `${x[1]} — Urdu`, p.track)).join('')}</optgroup>
-        ${myTracks().length ? `<optgroup label="My recitations">${myTracks().map(m => opt('my:' + m.id, m.name, p.track)).join('')}</optgroup>` : ''}</select>
-      ${isAr ? `<select data-pl="reciter" style="flex:1;padding:8px">${RECITERS.map(x => opt(x[0], x[1], p.reciter)).join('')}</select>` : ''}</div>
-    <div class="btns" style="margin-top:8px"><button class="btn alt sm" data-act="plRepeat">${p.repeat ? '🔁 Repeat: on' : '➡ Then next'}</button>
+      ${info.yt ? `<div class="mute" style="font-size:11.5px;margin-top:6px">${playing ? 'Playing in the player at the bottom — keeps going while you use the app.' : 'Tap ▶ to play (needs internet).'}</div>`
+      : `<div class="ptrack" data-act="plSeek"><div class="pfill" id="pfill" style="width:${audio.duration ? audio.currentTime / audio.duration * 100 : 0}%"></div></div>
+      <div class="between mute" style="font-size:11.5px"><span id="pcur">${mmss(audio.currentTime)}</span><span id="pdur">${mmss(audio.duration)}</span></div>`}</div></div>
+    <select data-pl="track" style="margin-top:8px;padding:8px"><optgroup label="With Urdu translation">${YT.map(x => opt('yt:' + x[0], `${x[1]} — Urdu translation`, p.track)).join('')}</optgroup>
+      ${myTracks().length ? `<optgroup label="My recitations">${myTracks().map(m => opt('my:' + m.id, m.name, p.track)).join('')}</optgroup>` : ''}</select>
+    <div class="btns" style="margin-top:8px"><button class="btn alt sm" data-act="plRepeat">${p.repeat ? '🔁 Repeat: on' : '🔁 Repeat: off'}</button>
       <button class="btn alt sm" data-act="plAdd">＋ Add my recitation</button>${p.track.startsWith('my:') ? `<button class="btn danger sm" data-act="plRemove">Remove</button>` : ''}</div></div>`;
 }
 const plRefresh = () => { if ((location.hash.slice(1) || 'orders') === 'orders') { const c = $('.player'); if (c) c.outerHTML = playerCard(); } };
-async function plLoad() { // put the chosen track into the audio element (saved files come from IndexedDB)
-  const p = plPrefs(), info = plInfo(); if (!info) return false;
-  if (pl.loaded === p.track + p.reciter) return true;
-  if (info.my?.kind === 'file') { const blob = await DB.getAudio(info.my.id); if (!blob) { pl.err = 'File missing — add it again'; return false; } audio.src = URL.createObjectURL(blob); }
-  else audio.src = info.my ? info.my.url : info.url;
-  pl.loaded = p.track + p.reciter; return true;
+// the YouTube player sits in a dock above the tab bar, outside the page content, so it keeps playing across screens
+function ytDock(id) {
+  let d = $('#ytdock');
+  if (!id) { d?.remove(); pl.yt = ''; document.body.classList.remove('docked'); return; }
+  const y = YT.find(x => x[0] === id), rep = plPrefs().repeat ? `&loop=1&playlist=${id}` : '';
+  if (!d) { d = document.createElement('div'); d.id = 'ytdock'; document.body.appendChild(d); }
+  d.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0&modestbranding=1${rep}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="${esc(y[1])}"></iframe>
+    <div class="grow" style="min-width:0"><b style="font-size:13.5px">${esc(y[1])}</b><div class="mute" style="font-size:11.5px">Urdu translation</div>
+      <a class="mute" style="font-size:11.5px" href="https://www.youtube.com/watch?v=${id}" target="_blank">Open in YouTube</a></div>
+    <button class="btn alt sm" data-act="plStop" aria-label="Close player">✕</button>`;
+  pl.yt = id; document.body.classList.add('docked');
 }
-async function plPlay() { pl.err = ''; if (await plLoad()) audio.play().catch(() => { pl.err = 'Could not play — check internet'; plRefresh(); }); plRefresh(); }
-A.plToggle = () => { if (audio.paused) plPlay(); else audio.pause(); };
-A.plRepeat = () => { const p = plPrefs(); p.repeat = !p.repeat; save(); plRefresh(); };
+async function plLoad() { // put the chosen saved track into the audio element (files come from IndexedDB)
+  const p = plPrefs(), info = plInfo(); if (!info?.my) return false;
+  if (pl.loaded === p.track) return true;
+  if (info.my.kind === 'file') { const blob = await DB.getAudio(info.my.id); if (!blob) { pl.err = 'File missing — add it again'; return false; } audio.src = URL.createObjectURL(blob); }
+  else audio.src = info.my.url;
+  pl.loaded = p.track; return true;
+}
+async function plPlay() {
+  pl.err = ''; const info = plInfo();
+  if (info?.yt) { audio.pause(); ytDock(info.yt); plRefresh(); return; }
+  ytDock(null);
+  if (await plLoad()) audio.play().catch(() => { pl.err = 'Could not play'; plRefresh(); });
+  plRefresh();
+}
+A.plStop = () => { ytDock(null); plRefresh(); };
+A.plToggle = () => { const info = plInfo(); if (info?.yt) { if (pl.yt === info.yt) A.plStop(); else plPlay(); } else if (audio.paused) plPlay(); else audio.pause(); };
+A.plRepeat = () => { const p = plPrefs(); p.repeat = !p.repeat; save(); if (pl.yt) ytDock(pl.yt); plRefresh(); };
 A.plSeek = (d, el) => { if (!audio.duration) return; const r = el.getBoundingClientRect(); audio.currentTime = (window.event.clientX - r.left) / r.width * audio.duration; };
 A.plAdd = () => {
-  const f = sheet('Add my recitation', `<p class="mute">Save an MP3 from your phone (for example the PTV Surah Rahman with Urdu translation). It stays in the app and plays without internet. Or paste a link to an MP3.</p>
+  const f = sheet('Add my recitation', `<p class="mute">Save an MP3 from your phone. It stays in the app and plays without internet. Or paste a link to an MP3.</p>
     <label>Name</label><input name="name" placeholder="e.g. Surah Rahman — PTV (Urdu)">
     <label>MP3 file from this phone</label><label class="btn alt" style="margin:0;color:var(--pri);text-align:center">🎵 Choose MP3 file<input type="file" name="file" accept="audio/*" hidden></label><div id="fname" class="mute" style="margin-top:6px"></div>
     <label>…or MP3 link</label><input name="url" inputmode="url" placeholder="https://…mp3">`, async (fd, form) => {
@@ -177,23 +190,17 @@ A.plAdd = () => {
 };
 A.plRemove = () => {
   const p = plPrefs(), m = plInfo()?.my; if (!m || !confirm(`Remove "${m.name}" from My recitations?`)) return;
-  audio.pause(); pl.loaded = ''; S.settings.myTracks = myTracks().filter(x => x !== m); DB.delAudio(m.id).catch(() => {}); p.track = 'ar:55'; save(); render();
+  audio.pause(); pl.loaded = ''; S.settings.myTracks = myTracks().filter(x => x !== m); DB.delAudio(m.id).catch(() => {}); p.track = 'yt:' + YT[0][0]; save(); render();
 };
 document.addEventListener('change', e => {
   const k = e.target.dataset?.pl; if (!k) return;
-  const p = plPrefs(); p[k] = e.target.value; save(); plPlay();
+  const p = plPrefs(); p[k] = e.target.value; save(); if (pl.yt || !audio.paused) plPlay(); else plRefresh();
 });
 ['play', 'pause', 'loadedmetadata'].forEach(ev => audio.addEventListener(ev, plRefresh));
 audio.addEventListener('timeupdate', () => { const f = $('#pfill'); if (!f) return;
   f.style.width = (audio.duration ? audio.currentTime / audio.duration * 100 : 0) + '%'; $('#pcur').textContent = mmss(audio.currentTime); $('#pdur').textContent = mmss(audio.duration); });
 audio.addEventListener('error', () => { if (audio.src) { pl.err = 'Could not load — check internet'; pl.loaded = ''; plRefresh(); } });
-audio.addEventListener('ended', () => {
-  const p = plPrefs();
-  if (p.repeat) { audio.currentTime = 0; audio.play(); return; }
-  const list = p.track.startsWith('ar:') ? SURAHS.map(x => 'ar:' + x[0]) : p.track.startsWith('ur:') ? URDU.map(x => 'ur:' + x[0]) : null;
-  if (!list) return plRefresh(); // own recitations just stop
-  p.track = list[(list.indexOf(p.track) + 1) % list.length]; save(); plPlay();
-});
+audio.addEventListener('ended', () => { if (plPrefs().repeat) { audio.currentTime = 0; audio.play(); } else plRefresh(); });
 
 A.ofilter = d => { ui.of = d.k; render(); };
 A.newOrder = () => orderForm();
