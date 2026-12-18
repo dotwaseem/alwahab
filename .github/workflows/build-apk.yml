@@ -1,9 +1,12 @@
-# Push this folder to GitHub -> Actions tab -> download "alwahab-apk" -> install on your phone.
+# Every push builds the APK. Get it from: Actions run -> "alwahab-apk", or the "apk" branch (AlWahabFrozen.apk).
 name: Build APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -13,8 +16,15 @@ jobs:
       - run: npm ci
       - run: node test.js
       - run: npx cap sync android
+      # same signing key every build, so a new APK installs over the old one and keeps your data
+      - run: mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: alwahab-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish APK to the apk branch
+        run: |
+          mkdir out && cp android/app/build/outputs/apk/debug/app-debug.apk out/AlWahabFrozen.apk
+          cd out && git init -q -b apk && git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "APK from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" apk
