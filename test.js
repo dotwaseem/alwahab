@@ -50,4 +50,11 @@ assert.strictEqual(r.net, r.sales - r.cogs - 150);
 const old = { products: [{ id: 1 }], materials: [{ id: 2, price: 100 }], recipes: [{ kind: 'product', productId: 1, yieldQty: 10, items: [{ ref: 'm', id: 2, qty: 5 }] }] };
 assert.strictEqual(L.recipeCost(old, 1), 50);
 assert.strictEqual(L.waLink('0300-1234567', 'hi'), 'https://wa.me/923001234567?text=hi');
+// week names for weekly Drive backups
+assert.strictEqual(L.isoWeek('2026-12-19'), '2026-W51');
+assert.strictEqual(L.isoWeek('2027-01-01'), '2026-W53'); // Friday -> still 2026's week 53
+assert.strictEqual(L.isoWeek('2026-01-01'), '2026-W01');
+assert.strictEqual(L.isoWeek('2024-12-30'), '2025-W01');
+const csv = L.reportCsv(s, '2026-12');
+assert.ok(csv.includes('Net profit,' + r.net) && csv.includes('Shami Kabab,12,11760,6360'), csv);
 console.log('all logic checks passed');

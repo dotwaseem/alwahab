@@ -105,6 +105,23 @@ const L = (() => {
     return { orders: orders.length, sales, cogs, gross: r2(sales - cogs), exp, expenses, net: r2(sales - cogs - expenses), items, purchases, received, receivable };
   }
 
+  // ISO week name, e.g. '2026-W51' (weeks start Monday; the week belongs to the year of its Thursday)
+  function isoWeek(d) {
+    const x = new Date(d + 'T00:00:00Z'), day = (x.getUTCDay() + 6) % 7;
+    x.setUTCDate(x.getUTCDate() - day + 3);
+    const y = x.getUTCFullYear(), w = 1 + Math.floor((x - Date.UTC(y, 0, 1)) / 864e5 / 7);
+    return `${y}-W${String(w).padStart(2, '0')}`;
+  }
+  // one month's report as CSV (opens in Excel / Google Sheets)
+  function reportCsv(s, month) {
+    const r = report(s, month + '-01', month + '-31'), q = v => /[",\n]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : v;
+    const rows = [[`${s.settings.bizName} — ${month}`, ''], ['Orders delivered', r.orders], ['Sales', r.sales], ['Cost of goods sold', r.cogs], ['Gross profit', r.gross],
+      ...Object.entries(r.exp).map(([k, v]) => ['Expense: ' + k, v]), ['Net profit', r.net], ['Raw materials bought', r.purchases],
+      ['Received from customers', r.received], ['Khata outstanding (at backup time)', r.receivable], [], ['Product', 'Packs', 'Sales', 'Profit'],
+      ...Object.entries(r.items).map(([pid, x]) => [byId(s.products, pid)?.name || '?', x.qty, x.sales, x.profit])];
+    return rows.map(r => r.map(q).join(',')).join('\n');
+  }
+
   // ---------- misc ----------
   function waLink(phone, text) {
     let d = String(phone || '').replace(/\D/g, '');
@@ -124,6 +141,6 @@ const L = (() => {
   }
 
   return { today, addDays, byId, nid, r2, packCost, recipeCost, margin, priceForMargin,
-    addTxn, walletBalance, orderTotal, orderPaid, orderCost, newOrder, deliver, customerBalance, OPEN, report, waLink, seed };
+    addTxn, walletBalance, orderTotal, orderPaid, orderCost, newOrder, deliver, customerBalance, OPEN, report, isoWeek, reportCsv, waLink, seed };
 })();
 if (typeof module !== 'undefined') module.exports = L;

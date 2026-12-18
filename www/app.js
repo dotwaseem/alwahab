@@ -304,7 +304,7 @@ A.txnDel = d => {
 V.more = () => ['More', `<div class="list">${[['#customers', '👥 Customers'], ['#stock', '🧊 Products & prices'], ['#reports', '📊 Reports'], ['#backup', '💾 Backup & restore'], ['#settings', '⚙️ Settings']]
   .map(([h, l]) => `<div class="card" data-go="${h}"><b>${l}</b></div>`).join('')}</div>
   <div class="card" data-act="checkUpdate"><b>⬆ Check for updates</b><div class="mute">This is build ${window.APP_BUILD || 0}</div></div>
-  <p class="mute">Last backup: ${S.settings.lastBackup ? fmtD(S.settings.lastBackup) : '<b class="neg">never</b>'}</p>`];
+  <p class="mute">${S.settings.drive ? `Google Drive backup: ${S.settings.drive.last ? fmtD(S.settings.drive.last) : 'not yet'}` : `Last backup: ${S.settings.lastBackup ? fmtD(S.settings.lastBackup) : '<b class="neg">never — connect Google Drive in Backup</b>'}`}</p>`];
 
 V.customers = () => ['Customers', `<div class="btns" style="margin-bottom:10px"><button class="btn" style="flex:1" data-act="customerForm">＋ New customer</button></div>
   <div class="list">${S.customers.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => { const b = L.customerBalance(S, c.id);
@@ -355,9 +355,99 @@ V.reports = () => {
 };
 A.rep = d => { ui.rep = d.k; render(); };
 
-V.backup = () => ['Backup & restore', `<div class="card"><b>Your data lives only on this phone.</b><p class="mute">If the phone is lost or the app is uninstalled, it's gone. Export a backup every few days and send it to yourself on WhatsApp or Google Drive.</p>
-    <button class="btn" data-act="exportData">⬆ Export backup</button></div>
-  <div class="card"><b>Restore</b><p class="mute">Replaces everything on this phone with a backup file.</p><input type="file" id="imp" accept=".json,application/json"></div>`];
+V.backup = () => {
+  const g = S.settings.drive;
+  return ['Backup & restore', `
+  <div class="card"><b>☁ Google Drive — automatic</b>
+    ${g ? `<p class="mute">Connected as <b>${esc(g.email || 'your Google account')}</b>. Once a day, when you open the app, it saves this week's and this month's backup plus a monthly report (CSV) to the <b>Al Wahab Backups</b> folder in your Drive. The last 8 weekly backups and every monthly one are kept.</p>
+      <p>Last Drive backup: ${g.last ? `<b>${fmtD(g.last)}</b>` : '<b class="neg">not yet</b>'}${g.err ? `<br><span class="neg">Last try failed: ${esc(g.err)}</span>` : ''}</p>
+      <div class="btns"><button class="btn" data-act="driveNow">⬆ Back up now</button><button class="btn alt" data-act="driveRestore">⬇ Restore from Drive</button><button class="btn alt" data-act="driveOff">Disconnect</button></div>`
+    : `<p class="mute">Connect once, and the app backs itself up to your Google Drive every day you use it: weekly and monthly copies, plus a monthly report.</p>
+      <button class="btn" data-act="driveOn">Connect Google Drive</button>`}</div>
+  <div class="card"><b>Backup file</b><p class="mute">Save a copy anywhere you like (Downloads, WhatsApp to yourself…).</p><button class="btn alt" data-act="exportData">⬆ Export backup</button></div>
+  <div class="card"><b>Restore from a file</b><p class="mute">Replaces everything on this phone with a backup file.</p><input type="file" id="imp" accept=".json,application/json"></div>`];
+};
+
+// ---------- Google Drive (drive.file: the app only sees files it created) ----------
+const GOOGLE_WEB_CLIENT_ID = ''; // the "Web application" OAuth client ID from Google Cloud Console
+const DRIVE_FOLDER = 'Al Wahab Backups', GAPI = 'https://www.googleapis.com';
+let gTok = null;
+async function driveToken(interactive) {
+  if (gTok && Date.now() - gTok.at < 40 * 60e3) return gTok.token;
+  const Cap = window.Capacitor;
+  if (!Cap?.isNativePlatform?.()) throw Error('Google Drive works in the phone app only');
+  if (!GOOGLE_WEB_CLIENT_ID) throw Error('Google Drive is not set up in this build yet');
+  await Cap.nativePromise('SocialLogin', 'initialize', { google: { webClientId: GOOGLE_WEB_CLIENT_ID } });
+  const r = await Cap.nativePromise('SocialLogin', 'login', { provider: 'google', options: {
+    scopes: ['https://www.googleapis.com/auth/drive.file'], ...(interactive ? {} : { filterByAuthorizedAccounts: true, autoSelectEnabled: true }) } });
+  const res = r?.result || r || {}, token = res.accessToken?.token;
+  if (!token) throw Error('Google did not give access to Drive');
+  gTok = { token, at: Date.now(), email: res.profile?.email };
+  return token;
+}
+async function gfetch(tok, path, opt = {}) {
+  const r = await fetch(GAPI + path, { ...opt, headers: { Authorization: 'Bearer ' + tok, ...(opt.headers || {}) } });
+  if (r.status === 401) gTok = null;
+  if (!r.ok) throw Error(`Drive error ${r.status}`);
+  return r.status === 204 ? null : (opt.raw ? r.text() : r.json());
+}
+async function driveFolder(tok) {
+  const q = encodeURIComponent(`name='${DRIVE_FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+  const f = (await gfetch(tok, `/drive/v3/files?q=${q}&fields=files(id)`)).files[0];
+  return f ? f.id : (await gfetch(tok, '/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: DRIVE_FOLDER, mimeType: 'application/vnd.google-apps.folder' }) })).id;
+}
+const driveList = async (tok, fid) => (await gfetch(tok, `/drive/v3/files?q=${encodeURIComponent(`'${fid}' in parents and trashed=false`)}&fields=files(id,name,modifiedTime)&orderBy=name desc&pageSize=200`)).files;
+async function drivePut(tok, fid, files, name, mime, text) {
+  const ex = files.find(f => f.name === name);
+  if (ex) return gfetch(tok, `/upload/drive/v3/files/${ex.id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': mime }, body: text });
+  const b = 'alwahab' + Date.now();
+  return gfetch(tok, '/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` },
+    body: `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [fid] })}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n${text}\r\n--${b}--` });
+}
+async function driveBackup(interactive) {
+  const tok = await driveToken(interactive), fid = await driveFolder(tok), files = await driveList(tok, fid);
+  const t = L.today(), week = `AlWahab-week-${L.isoWeek(t)}.json`, mo = t.slice(0, 7), json = JSON.stringify(S);
+  await drivePut(tok, fid, files, week, 'application/json', json);
+  await drivePut(tok, fid, files, `AlWahab-month-${mo}.json`, 'application/json', json);
+  await drivePut(tok, fid, files, `AlWahab-report-${mo}.csv`, 'text/csv', L.reportCsv(S, mo));
+  // keep the newest 8 weekly backups (names sort by date)
+  const old = files.filter(f => /^AlWahab-week-/.test(f.name) && f.name !== week).sort((a, b) => b.name.localeCompare(a.name)).slice(7);
+  for (const f of old) await gfetch(tok, `/drive/v3/files/${f.id}`, { method: 'DELETE' });
+  S.settings.drive = { ...S.settings.drive, email: gTok.email || S.settings.drive?.email, last: t, err: '' };
+  save();
+}
+A.driveOn = async () => {
+  try { await driveBackup(true); toast('Google Drive connected · first backup saved'); render(); }
+  catch (e) { toast('Could not connect: ' + e.message, true); }
+};
+A.driveNow = async () => {
+  toast('Backing up to Drive…');
+  try { await driveBackup(true); toast('Saved to Google Drive'); }
+  catch (e) { S.settings.drive.err = e.message; save(); toast('Drive backup failed: ' + e.message, true); }
+  render();
+};
+A.driveOff = () => { if (!confirm('Stop backing up to Google Drive? Backups already in Drive stay there.')) return;
+  act(() => { delete S.settings.drive; gTok = null; }); window.Capacitor?.nativePromise?.('SocialLogin', 'logout', { provider: 'google' }).catch(() => {}); };
+A.driveRestore = async () => {
+  try {
+    const tok = await driveToken(true), files = (await driveList(tok, await driveFolder(tok))).filter(f => /\.json$/.test(f.name));
+    if (!files.length) return toast('No backups in Drive yet', true);
+    const f = sheet('Restore from Google Drive', `<p class="mute">Pick a backup. Everything on this phone is replaced by it.</p>
+      ${files.map(x => `<div class="card" data-pick="${esc(x.id)}" style="cursor:pointer"><b>${esc(x.name.replace(/^AlWahab-|\.json$/g, '').replace('-', ' '))}</b><div class="mute">saved ${new Date(x.modifiedTime).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</div></div>`).join('')}`);
+    f.addEventListener('click', async e => {
+      const id = e.target.closest('[data-pick]')?.dataset.pick; if (!id) return;
+      try {
+        const d = JSON.parse(await gfetch(tok, `/drive/v3/files/${id}?alt=media`, { raw: true }));
+        if (!Array.isArray(d.products) || !Array.isArray(d.orders)) throw Error('That file is not an Al Wahab backup');
+        if (!confirm(`Replace all data on this phone with this backup (${d.orders.length} orders, ${d.txns.length} transactions)?`)) return;
+        d.settings.drive = S.settings.drive; // stay connected
+        S = d; closeSheet(); save(); toast('Restored from Google Drive'); go('#orders'); render();
+      } catch (err) { toast(err.message, true); }
+    });
+  } catch (e) { toast('Could not open Drive: ' + e.message, true); }
+};
+
 A.exportData = async () => {
   const json = JSON.stringify(S), name = `alwahab-backup-${L.today()}.json`, Cap = window.Capacitor;
   try {
@@ -423,5 +513,9 @@ A.laterUpdate = () => { ui.update = null; render(); };
   else S.products.forEach(p => { if (p.cost == null) p.cost = L.recipeCost(S, p.id); }); // older installs: keep the cost their recipe gave
   navigator.storage?.persist?.();
   render();
-  if (window.Capacitor?.isNativePlatform?.()) checkUpdate(false); // quietly, once per app start
+  if (window.Capacitor?.isNativePlatform?.()) {
+    checkUpdate(false); // quietly, once per app start
+    const g = S.settings.drive; // automatic Drive backup, at most once a day
+    if (g && g.last !== L.today()) driveBackup(false).catch(e => { S.settings.drive.err = e.message; save(); });
+  }
 })();
