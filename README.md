@@ -12,9 +12,8 @@ All data is stored on the phone (IndexedDB). Use **More → Backup** regularly.
 Every push to `main` builds the APK and publishes it as a GitHub Release `build-N` of this (public) repo.
 The app checks the latest release when it opens and shows **Update available → Download & install**;
 also More → Check for updates. Updates install over the old app and keep all data, because every
-cloud build is signed with the same private key from the repo secrets `ALWAHAB_KEYSTORE` (base64 of the
-keystore) and `ALWAHAB_KEY_PASS`. **Keep a copy of that keystore safe** — losing it means the next build
-can't update the installed app (uninstall = data loss, restore from backup).
+cloud build is signed with the same key, `ci/debug.keystore` (in this repo). Don't change or delete it:
+a different key means the next build can't update the installed app (uninstall = data loss, restore from backup).
 
 ## Get the APK — option A: GitHub (no Android Studio needed)
 1. Create a private GitHub repo and push this folder.

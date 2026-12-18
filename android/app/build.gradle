@@ -16,17 +16,13 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    // Cloud builds sign with the private key from the ALWAHAB_KEYSTORE secret, so every update installs over the old app.
-    // Local builds without that key fall back to the normal debug key.
-    def ks = rootProject.file('../ci/release.keystore')
+    // one fixed key (ci/debug.keystore) so every new APK installs over the old one and keeps the data
     signingConfigs {
         debug {
-            if (ks.exists()) {
-                storeFile ks
-                storePassword System.getenv('KEYSTORE_PASS')
-                keyAlias 'alwahab'
-                keyPassword System.getenv('KEYSTORE_PASS')
-            }
+            storeFile rootProject.file('../ci/debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
         }
     }
     buildTypes {
