@@ -11,8 +11,8 @@ const P = id => L.byId(S.products, id), C = id => L.byId(S.customers, id), W = i
 const thumb = (p, px = 48) => p?.img ? `<img src="${p.img}" alt="" class="th" style="width:${px}px;height:${px}px">`
   : `<span class="th" style="width:${px}px;height:${px}px;font-size:${px * .42}px;background:hsl(${[...(p?.name || '?')].reduce((a, c) => a + c.charCodeAt(0), 0) * 47 % 360} 55% 42%)">${esc((p?.name || '?').trim()[0].toUpperCase())}</span>`;
 // photo -> small square-ish JPEG data URL (keeps storage + backups light)
-const shrink = file => new Promise((res, rej) => { const im = new Image(), u = URL.createObjectURL(file);
-  im.onload = () => { const k = Math.min(1, 320 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+const shrink = (file, max = 320) => new Promise((res, rej) => { const im = new Image(), u = URL.createObjectURL(file);
+  im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', .8)); };
   im.onerror = () => rej(Error('Could not read that image')); im.src = u; });
 const ver = n => +n ? `v1.${n}` : 'dev'; // cloud build N is shown as version 1.N
@@ -68,7 +68,7 @@ window.addEventListener('hashchange', () => { closeSheet(); render(); });
 
 function render() {
   const [view, id] = (location.hash.slice(1) || 'orders').split('/');
-  const tab = TABS.find(t => t[0] === view) ? view : { order: 'orders', product: 'stock', customer: 'more', customers: 'more', products: 'stock', reports: 'more', backup: 'more', settings: 'more', wallet: 'money' }[view] || 'orders';
+  const tab = TABS.find(t => t[0] === view) ? view : { order: 'orders', product: 'stock', customer: 'more', customers: 'more', products: 'stock', reports: 'more', status: 'more', backup: 'more', settings: 'more', wallet: 'money' }[view] || 'orders';
   $('#nav').innerHTML = TABS.map(([k, i, l]) => `<button class="${k === tab ? 'on' : ''}" data-go="#${k}"><b>${i}</b>${l}</button>`).join('');
   $('#back').hidden = !!TABS.find(t => t[0] === view) || !location.hash;
   const v = V[view] || V.orders;
@@ -390,7 +390,7 @@ const profitOf = p => { const full = (+p.cost || 0) + (+S.settings.overheadPerPa
 const profitTag = p => !(p.cost > 0 && p.retail > 0) ? '' : (x => `<span class="tag ${x >= 0 ? 'profit' : 'loss'}">${x >= 0 ? 'Profit' : 'Loss'} ${rs(Math.abs(x))}/pack</span>`)(profitOf(p).retail);
 V.stock = () => ['Stock', `
   <div class="btns" style="margin-bottom:12px"><button class="btn gold" style="flex:1" data-act="addPacks">＋ Add packs made</button><button class="btn alt" data-act="productForm">＋ Product</button></div>
-  <button class="btn wa" style="width:100%;margin-bottom:12px" data-act="priceList">📤 Share price list</button>
+  <div class="btns" style="margin-bottom:12px"><button class="btn wa" style="flex:1" data-act="priceList">📤 Share price list</button><button class="btn wa" style="flex:1" data-go="#status">📲 Status maker</button></div>
   <div class="list">${S.products.map(p => `<div class="card" data-go="#product/${p.id}"><div class="between"><span class="row">${thumb(p, 52)}<span><b>${esc(p.name)}</b> <span class="mute">${esc(p.pack)}</span>
       <div style="margin-top:4px">${p.retail > 0 ? `<span class="mute">${rs(p.retail)}</span> ` : ''}${profitTag(p)}</div></span></span>
     <span style="text-align:right"><span class="big ${p.stock <= (p.lowAt || 0) ? 'neg' : ''}">${p.stock}</span><div class="mute">packs</div></span></div>
@@ -399,14 +399,14 @@ V.products = V.stock;
 
 // ---------- price list: an image with photos (for WhatsApp status) or a text message ----------
 const plItems = bulk => S.products.filter(p => (bulk ? p.bulk : p.retail) > 0);
-function priceText(bulk) {
+function priceText(bulk, offer = '') {
   const free = +(S.settings.freeDeliveryOver ?? 3000) || 0;
   return [`*${S.settings.bizName}*`, `${bulk ? 'Wholesale' : ''} Price list${bulk ? ' (shops & bulk)' : ''} 🧊`.trim(), '',
-    ...plItems(bulk).map(p => `• ${p.name} (${p.pack}) — *${rs(bulk ? p.bulk : p.retail)}*`), '',
+    ...plItems(bulk).map(p => `• ${p.name} (${p.pack}) — *${rs(bulk ? p.bulk : p.retail)}*`), '', ...(offer ? [`🎉 *${offer}*`, ''] : []),
     free ? `🚚 Free delivery on orders of ${rs(free)} or more` : '', `📞 Order on WhatsApp${S.settings.phone ? ': ' + S.settings.phone : ''}`].filter((x, i, a) => x || a[i - 1]).join('\n');
 }
-async function priceImage(bulk) {
-  const items = plItems(bulk), W = 1080, row = 150, top = 300, H = top + items.length * row + 190, c = document.createElement('canvas');
+async function priceImage(bulk, offer = '') {
+  const items = plItems(bulk), W = 1080, row = 150, top = 300, H = top + items.length * row + 190 + (offer ? 110 : 0), c = document.createElement('canvas');
   c.width = W; c.height = H; const g = c.getContext('2d');
   const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#0b2545'); bg.addColorStop(1, '#13406b'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
   g.textAlign = 'center'; g.fillStyle = '#f3dfa2'; g.font = '56px "Noto Naskh Arabic", serif'; g.fillText('بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ', W / 2, 95);
@@ -425,23 +425,28 @@ async function priceImage(bulk) {
     g.fillStyle = '#c9d6e6'; g.font = '32px system-ui, sans-serif'; g.fillText(p.pack, 210, y + 105);
     g.textAlign = 'right'; g.fillStyle = '#f3dfa2'; g.font = '700 48px system-ui, sans-serif'; g.fillText(rs(bulk ? p.bulk : p.retail), W - 80, y + 82); g.textAlign = 'center';
   }
-  const free = +(S.settings.freeDeliveryOver ?? 3000) || 0, fy = top + items.length * row + 50;
+  let fy = top + items.length * row + 50;
+  if (offer) { g.fillStyle = '#c8a24a'; g.beginPath(); g.roundRect(50, fy - 40, W - 100, 86, 22); g.fill(); g.fillStyle = '#0b2545'; g.font = '700 38px system-ui, sans-serif';
+    let t = '🎉 ' + offer; while (g.measureText(t).width > W - 140 && t.length > 4) t = t.slice(0, -2) + '…'; g.fillText(t, W / 2, fy + 14); fy += 110; }
+  const free = +(S.settings.freeDeliveryOver ?? 3000) || 0;
   g.fillStyle = '#fff'; g.font = '600 36px system-ui, sans-serif'; if (free) g.fillText(`🚚 Free delivery on ${rs(free)}+`, W / 2, fy);
   g.fillStyle = '#c9d6e6'; g.font = '34px system-ui, sans-serif'; g.fillText(`Order on WhatsApp${S.settings.phone ? ': ' + S.settings.phone : ''}`, W / 2, fy + 60);
   return c.toDataURL('image/jpeg', .9);
 }
 A.priceList = () => {
   const f = sheet('Share price list', `<div class="chips"><button type="button" class="chip on" data-pt="0">Household prices</button><button type="button" class="chip" data-pt="1">Bulk / shop prices</button></div>
+    <label style="margin-top:0">Offer to add (optional)</label><input name="offer" placeholder="e.g. Buy 3 kabab packs, get 1 paratha free!" value="${esc(S.settings.lastOffer || '')}">
     <img id="plimg" alt="Price list preview" style="width:100%;border-radius:14px;box-shadow:var(--sh);min-height:120px;background:#0b2545">
     <div class="btns" style="margin-top:12px"><button type="button" class="btn wa" data-share="img">📷 Share image (status)</button><button type="button" class="btn alt" data-share="text">💬 Send as text</button></div>
     ${S.settings.phone ? '' : '<p class="mute">Tip: add your phone number in Settings so it shows on the list.</p>'}`);
   let bulk = false;
-  const draw = async () => { f.querySelectorAll('[data-pt]').forEach(b => b.classList.toggle('on', +b.dataset.pt === +bulk)); f.querySelector('#plimg').src = await priceImage(bulk); };
+  const draw = async () => { f.querySelectorAll('[data-pt]').forEach(b => b.classList.toggle('on', +b.dataset.pt === +bulk)); f.querySelector('#plimg').src = await priceImage(bulk, f.offer.value.trim()); };
+  f.offer.addEventListener('input', () => { S.settings.lastOffer = f.offer.value.trim(); save(); clearTimeout(f._t); f._t = setTimeout(draw, 300); });
   f.addEventListener('click', async e => {
     const t = e.target.closest('[data-pt]'); if (t) { bulk = t.dataset.pt === '1'; draw(); }
     const sh = e.target.closest('[data-share]')?.dataset.share;
-    if (sh === 'text') window.open('https://wa.me/?text=' + encodeURIComponent(priceText(bulk)), '_blank');
-    if (sh === 'img') try { await shareImage(`AlWahab-price-list${bulk ? '-bulk' : ''}.jpg`, f.querySelector('#plimg').src, priceText(bulk)); } catch (err) { toast('Could not share: ' + err.message, true); }
+    if (sh === 'text') window.open('https://wa.me/?text=' + encodeURIComponent(priceText(bulk, f.offer.value.trim())), '_blank');
+    if (sh === 'img') try { await shareImage(`AlWahab-price-list${bulk ? '-bulk' : ''}.jpg`, f.querySelector('#plimg').src, priceText(bulk, f.offer.value.trim())); } catch (err) { toast('Could not share: ' + err.message, true); }
   });
   if (!plItems(false).length) toast('Set prices on your products first', true);
   draw();
@@ -563,7 +568,7 @@ A.txnDel = d => {
 };
 
 // ================= MORE =================
-V.more = () => ['More', `<div class="list">${[['#customers', '👥 Customers'], ['#stock', '🧊 Products & prices'], ['#reports', '📊 Reports'], ['#backup', '💾 Backup & restore'], ['#settings', '⚙️ Settings']]
+V.more = () => ['More', `<div class="list">${[['#status', '📲 WhatsApp status maker'], ['#customers', '👥 Customers'], ['#stock', '🧊 Products & prices'], ['#reports', '📊 Reports'], ['#backup', '💾 Backup & restore'], ['#settings', '⚙️ Settings']]
   .map(([h, l]) => `<div class="card" data-go="${h}"><b>${l}</b></div>`).join('')}</div>
   <div class="card" data-act="checkUpdate"><b>⬆ Check for updates</b><div class="mute">You have version ${ver(window.APP_BUILD)}</div></div>
   <p class="mute">${S.settings.drive ? `Google Drive backup: ${S.settings.drive.last ? fmtD(S.settings.drive.last) : 'not yet'}` : `Last backup: ${S.settings.lastBackup ? fmtD(S.settings.lastBackup) : '<b class="neg">never — connect Google Drive in Backup</b>'}`}</p>`];
@@ -761,6 +766,111 @@ async function shareImage(name, dataUrl, text) { // base64 image -> Android shar
     await Cap.nativePromise('Share', 'share', { title: name, text, files: [r.uri] });
   } else { const a = document.createElement('a'); a.href = dataUrl; a.download = name; a.click(); }
 }
+// ---------- WhatsApp status maker: photo + text posts, shared together to "My status" ----------
+// WhatsApp lets apps share images but not post statuses on their own; sharing several images to "My status" posts them one after another.
+const THEMES = { navy: ['#0b2545', '#f3dfa2', 'Navy & gold'], green: ['#14532d', '#bbf7d0', 'Fresh green'], red: ['#7f1d1d', '#fde68a', 'Sale red'], black: ['#111827', '#ffffff', 'Black'] };
+const stPosts = () => S.settings.statuses ||= [];
+const stCache = {}; // id -> rendered preview (data URL)
+async function stPhoto(post) { // the post's own photo (IndexedDB) or its product's photo
+  if (post.photo) { const b = await DB.getAudio('st' + post.id); if (b) return URL.createObjectURL(b); }
+  return post.productId ? P(post.productId)?.img || '' : '';
+}
+async function stRender(post, scale = 1, photoSrc) { // photoSrc: an unsaved photo while editing
+  const W = 1080 * scale, H = 1920 * scale, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const [bg, accent] = THEMES[post.theme] || THEMES.navy, src = photoSrc ?? await stPhoto(post);
+  if (post.kind === 'menu') { // the price list, fitted onto a status-sized picture
+    g.fillStyle = '#0b2545'; g.fillRect(0, 0, W, H);
+    const m = await new Promise(async r => { const i = new Image(); i.onload = () => r(i); i.src = await priceImage(!!post.bulk); });
+    const sc = Math.min(W / m.width, H / m.height); g.drawImage(m, (W - m.width * sc) / 2, (H - m.height * sc) / 2, m.width * sc, m.height * sc);
+    return c.toDataURL('image/jpeg', scale < 1 ? .7 : .88);
+  }
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const pic = src && await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; });
+  if (pic) { const sc = Math.max(W / pic.width, (H * .72) / pic.height); g.drawImage(pic, (W - pic.width * sc) / 2, (H * .72 - pic.height * sc) / 2, pic.width * sc, pic.height * sc); }
+  if (pic) { const fade = g.createLinearGradient(0, H * .45, 0, H); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(.42, bg); fade.addColorStop(1, bg); g.fillStyle = fade; g.fillRect(0, H * .45, W, H * .55); }
+  else { // no photo: a soft glow with a gold badge, so the picture never looks empty
+    const glow = g.createRadialGradient(W / 2, H * .33, 10 * scale, W / 2, H * .33, W * .75); glow.addColorStop(0, 'rgba(255,255,255,.16)'); glow.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(255,255,255,.85)'; g.font = `${60 * scale}px "Noto Naskh Arabic", serif`; g.textAlign = 'center'; g.fillText('بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ', W / 2, H * .12);
+    g.beginPath(); g.arc(W / 2, H * .38, W * .22, 0, Math.PI * 2); g.fillStyle = accent; g.fill();
+    g.fillStyle = bg; g.font = `800 ${W * .2}px system-ui, sans-serif`; g.textBaseline = 'middle'; g.fillText(((post.title || S.settings.bizName).trim()[0] || '★').toUpperCase(), W / 2, H * .385); g.textBaseline = 'alphabetic';
+  }
+  const wrap = (text, font, max) => { g.font = font; const out = []; let line = ''; for (const w of String(text).split(/\s+/)) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > max && line) { out.push(line); line = w; } else line = t; } if (line) out.push(line); return out; };
+  g.textAlign = 'center'; let y = H * .74;
+  g.fillStyle = accent; for (const l of wrap(post.title || '', `800 ${92 * scale}px system-ui, sans-serif`, W * .86).slice(0, 3)) { g.fillText(l, W / 2, y); y += 104 * scale; }
+  g.fillStyle = '#fff'; y += 10 * scale; for (const l of wrap(post.sub || '', `500 ${52 * scale}px system-ui, sans-serif`, W * .84).slice(0, 3)) { g.fillText(l, W / 2, y); y += 66 * scale; }
+  g.fillStyle = 'rgba(255,255,255,.75)'; g.font = `600 ${40 * scale}px system-ui, sans-serif`;
+  g.fillText(`${S.settings.bizName}${S.settings.phone ? '  ·  ' + S.settings.phone : ''}`, W / 2, H - 90 * scale);
+  return c.toDataURL('image/jpeg', scale < 1 ? .7 : .88);
+}
+const stPreview = async post => post.kind === 'menu' ? stRender(post, .3) : (stCache[post.id + ':' + post.v] ||= await stRender(post, .3)); // menus always show today's prices
+V.status = () => {
+  const posts = stPosts(), on = posts.filter(p => p.on !== false).length;
+  setTimeout(async () => { for (const p of posts) { const im = document.querySelector(`[data-stimg="${p.id}"]`); if (im) im.src = await stPreview(p); } });
+  return ['WhatsApp status', `
+    <div class="card" style="background:#f0fdf4;border-color:#bbf7d0"><b>📲 Post your statuses in one go</b>
+      <div class="mute">Make posts below, then tap <b>Post to WhatsApp Status</b> → choose <b>WhatsApp</b> → <b>My status</b> → <b>Send</b>. All ticked posts go up one after another.</div></div>
+    <div class="btns" style="margin-bottom:12px"><button class="btn gold" style="flex:1" data-act="stEdit">＋ New post</button><button class="btn alt" data-act="stFromProducts">✨ From my products</button></div>
+    <div class="btns" style="margin:-4px 0 12px"><button class="btn alt sm" data-act="stMenu">📋 Add menu (price list)</button><button class="btn alt sm" data-act="stMenu" data-bulk="1">📋 Add bulk menu</button><button class="btn alt sm" data-act="stEdit" data-offer="1">🎉 Add offer</button></div>
+    ${posts.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${posts.map((p, i) => `<div class="tile ${p.on !== false ? 'has' : ''}" style="padding:8px">
+      <img data-stimg="${p.id}" alt="" style="width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:10px;background:${(THEMES[p.theme] || THEMES.navy)[0]}" data-act="stEdit" data-id="${p.id}">
+      <div class="between" style="margin-top:6px"><label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" data-ston="${p.id}" ${p.on !== false ? 'checked' : ''} style="width:auto"> Post</label>
+        <span>${p.kind === 'menu' ? `<button class="chip" style="padding:3px 8px" data-act="stDel" data-id="${p.id}">🗑</button>` : ''}<button class="chip" style="padding:3px 8px" data-act="stMove" data-id="${p.id}" data-d="-1" ${i ? '' : 'disabled'}>↑</button><button class="chip" style="padding:3px 8px" data-act="stMove" data-id="${p.id}" data-d="1" ${i < posts.length - 1 ? '' : 'disabled'}>↓</button></span></div></div>`).join('')}</div>`
+      : empty('No posts yet. Tap “New post”, or “From my products” to make one for each product with its photo and price.')}
+    ${posts.length ? `<button class="btn wa" style="width:100%;margin-top:14px;padding:14px" data-act="stPost">📤 Post to WhatsApp Status (${on})</button>
+      <p class="mute" style="text-align:center">Tap a picture to edit it. Untick to skip it this time.</p>` : ''}`];
+};
+document.addEventListener('change', e => { const id = e.target.dataset?.ston; if (!id) return; const p = stPosts().find(x => x.id === +id); p.on = e.target.checked; save(); render(); });
+A.stMenu = d => { stPosts().push({ id: L.nid(S), v: 1, kind: 'menu', bulk: !!d.bulk, on: true }); save(); toast(d.bulk ? 'Bulk menu added' : 'Menu added'); render(); };
+A.stDel = d => { if (!confirm('Remove this post?')) return; S.settings.statuses = stPosts().filter(x => x.id !== +d.id); save(); render(); };
+A.stMove = d => { const a = stPosts(), i = a.findIndex(x => x.id === +d.id), j = i + +d.d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; save(); render(); };
+A.stFromProducts = () => {
+  const ps = S.products.filter(p => p.retail > 0); if (!ps.length) return toast('Set prices on your products first', true);
+  const free = +(S.settings.freeDeliveryOver ?? 3000) || 0;
+  ps.forEach(p => stPosts().push({ id: L.nid(S), v: 1, productId: p.id, title: p.name, sub: `${p.pack} · ${rs(p.retail)}${free ? ' · Free delivery on ' + rs(free) + '+' : ''} · Order on WhatsApp`, theme: 'navy', on: true }));
+  save(); toast(`${ps.length} posts made — check them, then post`); render();
+};
+A.stEdit = d => {
+  const p = d.id ? stPosts().find(x => x.id === +d.id) : d.offer ? { title: 'Special offer 🎉', sub: '', theme: 'red', isNew: true } : null; let photo = null, dropPhoto = false;
+  if (p?.kind === 'menu') return toast('The menu post always shows your current prices. Untick it to skip, or delete it with the 🗑 below.');
+  const f = sheet(p && !p.isNew ? 'Edit post' : d.offer ? 'New offer' : 'New post', `
+    <img id="stprev" alt="Preview" style="width:55%;display:block;margin:0 auto;aspect-ratio:9/16;object-fit:cover;border-radius:14px;box-shadow:var(--sh);background:#0b2545">
+    <div class="btns" style="margin-top:10px;justify-content:center"><label class="btn alt sm" style="margin:0;color:var(--pri)">📷 Choose photo<input type="file" name="ph" accept="image/*" hidden></label>
+      <select name="productId" style="width:auto;padding:7px">${opt('', '…or a product photo')}${S.products.map(x => opt(x.id, x.name, p?.productId)).join('')}</select></div>
+    <label>Headline</label><input name="title" value="${esc(p?.title)}" placeholder="e.g. Fresh Shami Kabab ready!">
+    <label>Text</label><textarea name="sub" rows="2" placeholder="${d.offer ? 'e.g. Buy 3 Shami Kabab packs, get 1 Sada Paratha free — this week only!' : 'e.g. 12 pcs · Rs 1,100 · Free delivery on Rs 3,000+'}">${esc(p?.sub)}</textarea>
+    <label>Colours</label><select name="theme">${Object.entries(THEMES).map(([k, t]) => opt(k, t[2], p?.theme || 'navy')).join('')}</select>
+    ${p && !p.isNew ? `<div class="btns" style="margin-top:12px;justify-content:center"><button type="button" class="btn danger sm" data-stdel>🗑 Delete post</button></div>` : ''}`,
+  async fd => {
+    const isNew = !p || p.isNew, x = isNew ? { id: L.nid(S), on: true } : p; Object.assign(x, { title: fd.get('title').trim(), sub: fd.get('sub').trim(), theme: fd.get('theme'), productId: +fd.get('productId') || null, v: (x.v || 0) + 1 });
+    if (!x.title && !x.sub && !photo && !x.photo && !x.productId) throw Error('Add a photo or some text');
+    if (photo) { await DB.putAudio('st' + x.id, photo); x.photo = true; } else if (dropPhoto) x.photo = false;
+    if (isNew) stPosts().push(x);
+    toast('Post saved');
+  }, 'Save post');
+  const draft = () => ({ ...(p || {}), title: f.title.value, sub: f.sub.value, theme: f.theme.value, productId: +f.productId.value || null });
+  const prev = async () => {
+    const d = draft(), keepOwn = p?.photo && !dropPhoto && !d.productId, own = photo ? URL.createObjectURL(photo) : keepOwn ? await stPhoto(p) : undefined;
+    f.querySelector('#stprev').src = await stRender({ ...d, photo: false }, .3, own ?? (d.productId ? undefined : ''));
+  };
+  f.addEventListener('input', prev);
+  f.ph.addEventListener('change', async () => { const file = f.ph.files[0]; if (!file) return; const url = await shrink(file, 1080); photo = await (await fetch(url)).blob(); f.productId.value = ''; prev(); });
+  f.productId.addEventListener('change', () => { if (f.productId.value) { photo = null; dropPhoto = true; } prev(); });
+  f.querySelector('[data-stdel]')?.addEventListener('click', () => { if (!confirm('Delete this post?')) return; S.settings.statuses = stPosts().filter(x => x !== p); DB.delAudio('st' + p.id).catch(() => {}); closeSheet(); save(); render(); });
+  prev();
+};
+A.stPost = async () => {
+  const posts = stPosts().filter(p => p.on !== false); if (!posts.length) return toast('Tick at least one post', true);
+  toast(`Preparing ${posts.length} image${posts.length > 1 ? 's' : ''}…`);
+  try {
+    const imgs = []; for (const p of posts) imgs.push(await stRender(p, 1));
+    const Cap = window.Capacitor;
+    if (Cap?.isNativePlatform?.() && Cap.nativePromise) {
+      const files = []; for (const [i, d] of imgs.entries()) files.push((await Cap.nativePromise('Filesystem', 'writeFile', { path: `status-${i + 1}.jpg`, data: d.split(',')[1], directory: 'CACHE' })).uri);
+      await Cap.nativePromise('Share', 'share', { title: 'Post to WhatsApp Status', files });
+      toast('In WhatsApp choose “My status”, then Send');
+    } else imgs.forEach((d, i) => { const a = document.createElement('a'); a.href = d; a.download = `status-${i + 1}.jpg`; a.click(); });
+  } catch (e) { if (!/cancel/i.test(e.message)) toast('Could not share: ' + e.message, true); }
+};
 A.exportData = async () => {
   try { await shareFile(`alwahab-backup-${L.today()}.json`, JSON.stringify(S), 'application/json'); S.settings.lastBackup = L.today(); save(); toast('Backup exported'); }
   catch (e) { toast('Export failed: ' + e.message, true); }
