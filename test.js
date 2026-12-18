@@ -74,6 +74,17 @@ assert.strictEqual(L.pctChange(150, 100), 50); assert.strictEqual(L.pctChange(5,
   L.deleteOrder(s2, o2.id); assert.strictEqual(L.newOrder(s2, { customerId: 1, items: [{ productId: p.id, qty: 1 }] }).no, o3.no + 1); // numbers never repeat
 }
 
+// customer lookup by phone or name
+{
+  const s3 = { customers: [{ id: 1, name: 'Khan Store', phone: '0300-1234567' }, { id: 2, name: 'Ali Mart', phone: '+92 321 7654321' }, { id: 3, name: 'Mrs Khan', phone: '0333 0001112' }] };
+  assert.deepStrictEqual(L.findCustomers(s3, '0300').map(c => c.id), [1]);
+  assert.deepStrictEqual(L.findCustomers(s3, '03217654321').map(c => c.id), [2]);   // +92 form matches 03xx typing
+  assert.deepStrictEqual(L.findCustomers(s3, '923001234567').map(c => c.id), [1]);
+  assert.deepStrictEqual(L.findCustomers(s3, '4567').map(c => c.id), [1]);          // last digits
+  assert.deepStrictEqual(L.findCustomers(s3, 'khan').map(c => c.id), [1, 3]);       // name start first
+  assert.deepStrictEqual(L.findCustomers(s3, '12').map(c => c.id), []);            // too short for phone
+}
+
 // week names for weekly Drive backups
 assert.strictEqual(L.isoWeek('2026-12-19'), '2026-W51');
 assert.strictEqual(L.isoWeek('2027-01-01'), '2026-W53'); // Friday -> still 2026's week 53

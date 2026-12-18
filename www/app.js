@@ -114,33 +114,43 @@ function hero() {
 A.ofilter = d => { ui.of = d.k; render(); };
 A.newOrder = () => orderForm();
 
-function orderForm(o) {
+function orderForm(o, again) { // again: a past order to repeat for its customer
   if (!S.products.length) return toast('Add a product first (Stock → Products)', true);
   const cur = o ? Object.fromEntries(o.items.map(i => [i.productId, i])) : {};
   const f = sheet(o ? `Edit order #${o.no}` : 'New order', `
-    <label>Customer</label><select name="customerId">${opt('', '— pick customer —')}${S.customers.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => opt(c.id, `${c.name}${c.type === 'bulk' ? ' (bulk)' : ''}`, o?.customerId)).join('')}${opt('new', '＋ New customer…')}</select>
+    <label>Customer — type phone number or name</label>
+    <input name="cq" inputmode="search" autocomplete="off" placeholder="03xx xxxxxxx or name" value="${o ? esc(C(o.customerId)?.name) : ''}">
+    <input type="hidden" name="customerId" value="${o?.customerId || ''}"><div id="csug"></div>
     <div id="nc" hidden><div class="two"><div><label>Name</label><input name="cname"></div><div><label>Phone</label><input name="cphone" inputmode="tel"></div></div>
       <label>Address</label><input name="caddr"><label>Type</label><select name="ctype">${opt('retail', 'Household (retail price)')}${opt('bulk', 'Bulk buyer (bulk price)')}</select></div>
     <label>Items</label><div class="grid">${S.products.map(p => `<div class="tile" data-p="${p.id}"><div class="row">${thumb(p, 44)}<b class="grow">${esc(p.name)}</b></div><div class="mute">${esc(p.pack)} · <span class="pr"></span> · stock ${p.stock}</div>
       <div class="step"><button type="button" data-d="-1">−</button><input name="q_${p.id}" type="number" min="0" inputmode="numeric" value="${cur[p.id]?.qty || 0}"><button type="button" data-d="1">＋</button></div></div>`).join('')}</div>
     <div class="two"><div><label>Delivery date</label><input type="date" name="due" value="${o?.due || L.today()}"></div><div><label>Delivery charge (customer pays)</label><input type="number" name="delivery" inputmode="decimal" value="${o ? o.delivery || 0 : S.settings.defaultDelivery ?? 50}"></div></div>
+    <div id="dnote" style="margin-top:6px"></div>
     <div class="two"><div><label>Discount</label><input type="number" name="discount" inputmode="decimal" value="${o?.discount || 0}"></div><div><label>Rider fee (you pay)</label><input type="number" name="riderCost" inputmode="decimal" value="${o?.riderCost || 0}"></div></div>
     <label>Note</label><input name="note" value="${esc(o?.note)}">
     <div class="card" style="margin-top:12px"><div class="between"><span>Total</span><span class="big" id="otot">Rs 0</span></div></div>`,
   fd => {
     let cid = fd.get('customerId');
     need(cid, 'Pick a customer');
+    let added = null;
     if (cid === 'new') {
-      const c = { id: L.nid(S), name: need(fd.get('cname').trim(), 'Enter the customer name'), phone: fd.get('cphone').trim(), address: fd.get('caddr').trim(), type: fd.get('ctype') };
-      S.customers.push(c); cid = c.id;
+      const phone = fd.get('cphone').trim(), dup = phone && S.customers.find(c => L.phoneKey(c.phone) === L.phoneKey(phone));
+      if (dup) throw Error(`${dup.name} already has this number. Type it in the customer box to pick them.`);
+      added = { id: L.nid(S), name: need(fd.get('cname').trim(), 'Enter the customer name'), phone, address: fd.get('caddr').trim(), type: fd.get('ctype') };
+      S.customers.push(added); cid = added.id;
     }
+    try {
     const isBulk = C(cid).type === 'bulk';
     const items = S.products.map(p => ({ productId: p.id, qty: Math.max(0, Math.floor(+fd.get('q_' + p.id) || 0)),
       price: o && cur[p.id] && +o.customerId === +cid ? cur[p.id].price : (isBulk ? p.bulk : p.retail) }));
     const data = { customerId: +cid, items, due: fd.get('due'), delivery: fd.get('delivery'), discount: fd.get('discount'), riderCost: fd.get('riderCost'), note: fd.get('note') };
     if (o) { const x = L.newOrder({ ...S, orders: [], seq: 0 }, data); Object.assign(o, { items: x.items, due: x.due, delivery: x.delivery, discount: x.discount, riderCost: x.riderCost, note: x.note, customerId: x.customerId }); toast('Order updated'); }
     else { const x = L.newOrder(S, data); toast(`Order #${x.no} saved`); go('#order/' + x.id); }
+    } catch (e) { if (added) S.customers = S.customers.filter(c => c !== added); throw e; }
   }, o ? 'Save changes' : 'Save order');
+  let typedDelivery = !!o; // an existing order keeps its own charge
+  const freeOver = +(S.settings.freeDeliveryOver ?? 3000) || 0, baseDelivery = +(S.settings.defaultDelivery ?? 50) || 0;
   const upd = () => {
     const cid = f.customerId.value, bulk = cid === 'new' ? f.ctype.value === 'bulk' : C(cid)?.type === 'bulk';
     f.querySelector('#nc').hidden = cid !== 'new';
@@ -149,8 +159,40 @@ function orderForm(o) {
       const p = P(el.dataset.p), q = +f['q_' + p.id].value || 0, pr = bulk ? p.bulk : p.retail;
       el.querySelector('.pr').textContent = pr ? rs(pr) : 'no price'; el.classList.toggle('has', q > 0); t += q * pr;
     });
+    const free = freeOver > 0 && t >= freeOver;
+    if (!typedDelivery) f.delivery.value = free ? 0 : baseDelivery;
+    f.querySelector('#dnote').innerHTML = free && +f.delivery.value === 0 ? `<span class="tag profit">🎁 Free delivery (order over ${rs(freeOver)})</span>`
+      : freeOver > 0 && t > 0 && !typedDelivery ? `<span class="mute">Free delivery from ${rs(freeOver)} — ${rs(freeOver - t)} more</span>` : '';
     f.querySelector('#otot').textContent = rs(t + (+f.delivery.value || 0) - (+f.discount.value || 0));
   };
+  f.delivery.addEventListener('input', () => { typedDelivery = true; });
+  // customer search: phone digits or name, from previous records
+  const sug = f.querySelector('#csug');
+  const pick = c => { f.customerId.value = c.id; f.cq.value = `${c.name}${c.phone ? ' · ' + c.phone : ''}`; showPicked(); upd(); };
+  const showPicked = () => { const c = C(f.customerId.value); if (!c) return;
+    const b = L.customerBalance(S, c.id);
+    sug.innerHTML = `<div class="card" style="margin:8px 0 0;border-color:#bbf7d0;background:#f0fdf4"><div class="between"><b>✓ ${esc(c.name)}</b><span class="tag">${c.type === 'bulk' ? 'bulk price' : 'household'}</span></div>
+      <div class="mute">${esc(c.phone)}${c.address ? ' · ' + esc(c.address) : ''}</div>${b > 0 ? `<div class="neg mute">Owes ${rs(b)} from before</div>` : ''}</div>`; };
+  const search = () => {
+    const q = f.cq.value.trim(); f.customerId.value = '';
+    if (!q) { sug.innerHTML = ''; upd(); return; }
+    const found = L.findCustomers(S, q).slice(0, 5), digits = L.phoneKey(q), isPhone = /^[\d\s+()-]+$/.test(q);
+    if (isPhone && digits.length >= 10 && found.length === 1 && L.phoneKey(found[0].phone) === digits) return pick(found[0]); // full number known: pick it
+    sug.innerHTML = found.map(c => `<div class="card" data-cpick="${c.id}" style="margin:8px 0 0;padding:10px 12px;cursor:pointer"><div class="between"><b>${esc(c.name)}</b><span class="mute">${esc(c.phone)}</span></div>${c.address ? `<div class="mute">${esc(c.address)}</div>` : ''}</div>`).join('')
+      + `<div class="card" data-cnew style="margin:8px 0 0;padding:10px 12px;cursor:pointer;border-style:dashed"><b>＋ New customer</b> <span class="mute">${esc(q)}</span></div>`;
+    upd();
+  };
+  f.cq.addEventListener('input', search);
+  sug.addEventListener('click', e => {
+    const c = e.target.closest('[data-cpick]'); if (c) return pick(C(c.dataset.cpick));
+    if (e.target.closest('[data-cnew]')) {
+      const q = f.cq.value.trim(), isPhone = /^[\d\s+()-]+$/.test(q);
+      f.customerId.value = 'new'; f.cphone.value = isPhone ? q : ''; f.cname.value = isPhone ? '' : q; sug.innerHTML = ''; upd();
+      (isPhone ? f.cname : f.cphone).focus();
+    }
+  });
+  if (o) showPicked();
+  if (again) { again.items.forEach(i => { if (f['q_' + i.productId]) f['q_' + i.productId].value = i.qty; }); pick(C(again.customerId)); }
   f.addEventListener('input', upd);
   f.addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (!b) return; const i = b.parentNode.querySelector('input'); i.value = Math.max(0, (+i.value || 0) + +b.dataset.d); upd(); });
   upd();
@@ -374,9 +416,7 @@ A.customerForm = d => {
 A.reorder = d => {
   const last = S.orders.filter(o => o.customerId === +d.id && o.status !== 'cancelled').sort((a, b) => b.id - a.id)[0];
   if (!last) return toast('No previous order', true);
-  orderForm(); const f = $('.sheet');
-  f.customerId.value = d.id; last.items.forEach(i => { if (f['q_' + i.productId]) f['q_' + i.productId].value = i.qty; });
-  f.delivery.value = last.delivery; f.riderCost.value = last.riderCost; f.dispatchEvent(new Event('input'));
+  orderForm(null, last);
 };
 
 function repRange(k) {
@@ -557,6 +597,7 @@ V.settings = () => ['Settings', `<form class="card" id="setf"><label>Business na
     <label>Your phone (shown on invoices)</label><input name="phone" value="${esc(S.settings.phone)}">
     <div class="two"><div><label>Overhead per pack (Rs)</label><input type="number" step="any" name="overheadPerPack" value="${S.settings.overheadPerPack || 0}"></div><div><label>Target margin %</label><input type="number" name="targetMargin" value="${S.settings.targetMargin}"></div></div>
     <label>Daily sales goal (Rs) — shown on the home screen</label><input type="number" name="dailyTarget" value="${S.settings.dailyTarget || ''}" placeholder="e.g. 15000">
+    <label>Free delivery when the order is at least (Rs) — 0 = never free</label><input type="number" name="freeDeliveryOver" value="${S.settings.freeDeliveryOver ?? 3000}">
     <label>Default delivery charge for new orders (Rs)</label><input type="number" name="defaultDelivery" value="${S.settings.defaultDelivery ?? 50}">
     <p class="mute">Overhead per pack = monthly fixed costs (rent, freezer electricity, salaries) ÷ packs you make a month. Used for pricing only.</p>
     <button class="btn" style="margin-top:12px">Save settings</button></form>
@@ -565,7 +606,7 @@ V.settings = () => ['Settings', `<form class="card" id="setf"><label>Business na
 document.addEventListener('submit', e => {
   if (e.target.id !== 'setf') return; e.preventDefault();
   const fd = new FormData(e.target);
-  act(() => Object.assign(S.settings, { bizName: fd.get('bizName').trim() || 'My Business', phone: fd.get('phone').trim(), overheadPerPack: +fd.get('overheadPerPack') || 0, targetMargin: Math.min(95, +fd.get('targetMargin') || 0), defaultDelivery: Math.max(0, +fd.get('defaultDelivery') || 0), dailyTarget: Math.max(0, +fd.get('dailyTarget') || 0) }));
+  act(() => Object.assign(S.settings, { bizName: fd.get('bizName').trim() || 'My Business', phone: fd.get('phone').trim(), overheadPerPack: +fd.get('overheadPerPack') || 0, targetMargin: Math.min(95, +fd.get('targetMargin') || 0), defaultDelivery: Math.max(0, +fd.get('defaultDelivery') || 0), dailyTarget: Math.max(0, +fd.get('dailyTarget') || 0), freeDeliveryOver: Math.max(0, +fd.get('freeDeliveryOver') || 0) }));
   toast('Settings saved');
 });
 A.walletForm = d => { const w = d.id ? W(d.id) : null;

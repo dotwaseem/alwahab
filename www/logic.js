@@ -160,6 +160,20 @@ const L = (() => {
     return rows.map(r => r.map(q).join(',')).join('\n');
   }
 
+  // phone digits in one form: 0300 1234567, +92 300 1234567 and 923001234567 all become 03001234567
+  const phoneKey = ph => { const d = String(ph || '').replace(/\D/g, ''); return d.startsWith('92') ? '0' + d.slice(2) : d; };
+  // customers matching what's typed: phone digits (3+) or part of the name; best matches first
+  function findCustomers(s, q) {
+    q = String(q || '').trim(); if (!q) return [];
+    const digits = phoneKey(q), byPhone = /^[\d\s+()-]+$/.test(q) && digits.length >= 3, ql = q.toLowerCase();
+    return s.customers.map(c => {
+      const pk = phoneKey(c.phone), name = (c.name || '').toLowerCase();
+      const score = byPhone ? (pk === digits ? 3 : pk.startsWith(digits) || pk.endsWith(digits) ? 2 : pk.includes(digits) ? 1 : 0)
+        : (name.startsWith(ql) ? 3 : name.split(/\s+/).some(w => w.startsWith(ql)) ? 2 : name.includes(ql) ? 1 : 0);
+      return { c, score };
+    }).filter(x => x.score).sort((a, b) => b.score - a.score || a.c.name.localeCompare(b.c.name)).map(x => x.c);
+  }
+
   // ---------- misc ----------
   function waLink(phone, text) {
     let d = String(phone || '').replace(/\D/g, '');
@@ -179,6 +193,6 @@ const L = (() => {
   }
 
   return { today, addDays, byId, nid, r2, packCost, recipeCost, margin, priceForMargin,
-    addTxn, walletBalance, orderTotal, orderPaid, orderCost, newOrder, deliver, deleteOrder, deleteCustomer, deleteProduct, customerBalance, OPEN, report, series, pctChange, isoWeek, reportCsv, waLink, seed };
+    addTxn, walletBalance, orderTotal, orderPaid, orderCost, newOrder, deliver, deleteOrder, deleteCustomer, deleteProduct, customerBalance, OPEN, phoneKey, findCustomers, report, series, pctChange, isoWeek, reportCsv, waLink, seed };
 })();
 if (typeof module !== 'undefined') module.exports = L;
