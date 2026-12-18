@@ -2,6 +2,7 @@
 
 Offline app for a frozen-food business that makes its own products and sells by delivery (household + bulk).
 All data is stored on the phone (IndexedDB). Use **More → Backup** regularly.
+Recipes and production are handled offline: each product just has a **cost per pack**, and **Stock → Add packs made** adds stock.
 
 ## What's inside
 - `www/` — the whole app (plain HTML/JS, no build step). `logic.js` = business rules, `app.js` = screens.
@@ -35,13 +36,14 @@ npx cap open android      # then Build → Build APK(s)
 
 ## First-time setup in the app
 1. Money → ＋ Income → *Opening balance* for each wallet.
-2. Stock → edit each material's real price (sample prices are placeholders).
-3. More → Recipes → check every recipe's quantities and "packs per batch".
-4. Stock → each product → set retail / bulk price; the costing card shows profit and margin.
+2. Stock → each product → Edit: retail price, bulk price, cost per pack (and a photo).
+3. Stock → Add packs made, whenever you make a batch.
+4. Settings: default delivery charge (Rs 50), target margin, overhead per pack.
 
 ## How money flows
-- Order delivered → packs leave stock (oldest batch first), cost is frozen, payment goes to the wallet you pick,
+- Order delivered → packs leave stock, the cost per pack is frozen on the order, payment goes to the wallet you pick,
   the rest goes to the customer's khata. Rider fee is booked as a "Delivery" expense.
 - Riders' cash: deliver into **Rider cash (to settle)**, then Money → Transfer → Rider cash → Cash at day end.
-- Material purchases update stock and the latest price (every recipe re-costs). They are stock, not expenses.
-- Net profit = sales − material cost of packs delivered − expenses (rent, electricity, salaries, delivery…).
+- Raw material spending: Money → Expense → *Raw materials*. It's tracked as cash out but not subtracted from profit
+  again, because each pack's cost already includes it.
+- Net profit = sales − cost of packs delivered − expenses (rent, electricity, salaries, delivery…).
