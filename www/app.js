@@ -118,27 +118,31 @@ function hero() {
       : `<div class="goal" style="text-align:center"><button class="btn sm" style="background:rgba(255,255,255,.14);box-shadow:none" data-go="#settings">🎯 Set a daily sales goal</button></div>`}
     <div class="quote">“${QUOTES[day % QUOTES.length]}”</div></div>`;
 }
-// ---------- Quran player: two recitations with Urdu translation (YouTube's own embedded player) + your own saved MP3s ----------
+// ---------- Quran player: Surah Rahman & Baqarah with Urdu translation as MP3 (archive.org), the YouTube versions as video, + your own saved MP3s ----------
+const URDU = [['55', 'Surah Ar-Rahman', 'الرحمن', 'https://archive.org/download/HolyQuranWithUrduTranslation/055s-Rahman.mp3'],
+  ['2', 'Surah Al-Baqarah', 'البقرة', 'https://archive.org/download/HolyQuranWithUrduTranslation/002s-Baqarah.mp3']]; // archive.org "Holy Quran with Urdu Translation" 
 const YT = [['rdF2aV1YwCM', 'Surah Ar-Rahman', 'الرحمن', 'With Urdu translation · Quran For Kids'], ['De8PxXD2nCQ', 'Surah Al-Baqarah', 'البقرة', 'With Urdu translation · The Quran DVD']];
 const audio = new Audio(); audio.preload = 'none';
 const pl = { err: '', loaded: '', yt: '' }; // loaded: saved track now in the audio element; yt: video now in the dock
-const plPrefs = () => { const p = S.settings.player ||= { track: 'yt:' + YT[0][0], repeat: false }; if (!/^(yt|my):/.test(p.track || '')) p.track = 'yt:' + YT[0][0]; return p; };
+const plPrefs = () => { const p = S.settings.player ||= { track: 'ur:55', repeat: false }; if (!/^(ur|yt|my):/.test(p.track || '') || p.track === 'yt:' + YT[0][0] && !p.chosenVideo) p.track = 'ur:55'; return p; };
 const myTracks = () => S.settings.myTracks ||= [];
 const mmss = t => isFinite(t) ? `${Math.floor(t / 3600) ? Math.floor(t / 3600) + ':' + String(Math.floor(t % 3600 / 60)).padStart(2, '0') : Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '0:00';
 function plInfo(key = plPrefs().track) {
   const [kind, id] = key.split(':'), ar = n => `<span style="font-family:'Noto Naskh Arabic',serif">${n}</span>`;
   if (kind === 'my') { const m = myTracks().find(x => x.id === +id); return m ? { title: esc(m.name), sub: m.kind === 'file' ? 'Saved on this phone · plays offline' : 'Your link', my: m } : null; }
+  if (kind === 'ur') { const u = URDU.find(x => x[0] === id) || URDU[0]; return { title: `${u[1]} ${ar(u[2])}`, sub: 'With Urdu translation', url: u[3] }; }
   const y = YT.find(x => x[0] === id) || YT[0];
   return { title: `${y[1]} ${ar(y[2])}`, sub: y[3], yt: y[0] };
 }
 function playerCard() {
-  const p = plPrefs(), info = plInfo() || plInfo(p.track = 'yt:' + YT[0][0]), playing = info.yt ? pl.yt === info.yt : !audio.paused;
+  const p = plPrefs(), info = plInfo() || plInfo(p.track = 'ur:55'), playing = info.yt ? pl.yt === info.yt : !audio.paused;
   return `<div class="card player"><div class="row"><button class="pbtn" data-act="plToggle" aria-label="${playing ? 'Stop' : 'Play'}">${playing ? (info.yt ? '■' : '❚❚') : '▶'}</button>
     <div class="grow"><div style="font-weight:700">${info.title}</div><div class="mute">${esc(info.sub)}${pl.err ? ` · <span class="neg">${esc(pl.err)}</span>` : ''}</div>
       ${info.yt ? `<div class="mute" style="font-size:11.5px;margin-top:6px">${playing ? 'Playing in the player at the bottom — keeps going while you use the app.' : 'Tap ▶ to play (needs internet).'}</div>`
       : `<div class="ptrack" data-act="plSeek"><div class="pfill" id="pfill" style="width:${audio.duration ? audio.currentTime / audio.duration * 100 : 0}%"></div></div>
       <div class="between mute" style="font-size:11.5px"><span id="pcur">${mmss(audio.currentTime)}</span><span id="pdur">${mmss(audio.duration)}</span></div>`}</div></div>
-    <select data-pl="track" style="margin-top:8px;padding:8px"><optgroup label="With Urdu translation">${YT.map(x => opt('yt:' + x[0], `${x[1]} — Urdu translation`, p.track)).join('')}</optgroup>
+    <select data-pl="track" style="margin-top:8px;padding:8px"><optgroup label="With Urdu translation (MP3)">${URDU.map(x => opt('ur:' + x[0], `${x[1]} — Urdu`, p.track)).join('')}</optgroup>
+      <optgroup label="YouTube video">${YT.map(x => opt('yt:' + x[0], `${x[1]} — Urdu (video)`, p.track)).join('')}</optgroup>
       ${myTracks().length ? `<optgroup label="My recitations">${myTracks().map(m => opt('my:' + m.id, m.name, p.track)).join('')}</optgroup>` : ''}</select>
     <div class="btns" style="margin-top:8px"><button class="btn alt sm" data-act="plRepeat">${p.repeat ? '🔁 Repeat: on' : '🔁 Repeat: off'}</button>
       <button class="btn alt sm" data-act="plAdd">＋ Add my recitation</button>${p.track.startsWith('my:') ? `<button class="btn danger sm" data-act="plRemove">Remove</button>` : ''}</div></div>`;
@@ -157,9 +161,10 @@ function ytDock(id) {
   pl.yt = id; document.body.classList.add('docked');
 }
 async function plLoad() { // put the chosen saved track into the audio element (files come from IndexedDB)
-  const p = plPrefs(), info = plInfo(); if (!info?.my) return false;
+  const p = plPrefs(), info = plInfo(); if (!info?.my && !info?.url) return false;
   if (pl.loaded === p.track) return true;
-  if (info.my.kind === 'file') { const blob = await DB.getAudio(info.my.id); if (!blob) { pl.err = 'File missing — add it again'; return false; } audio.src = URL.createObjectURL(blob); }
+  if (info.url) audio.src = info.url;
+  else if (info.my.kind === 'file') { const blob = await DB.getAudio(info.my.id); if (!blob) { pl.err = 'File missing — add it again'; return false; } audio.src = URL.createObjectURL(blob); }
   else audio.src = info.my.url;
   pl.loaded = p.track; return true;
 }
@@ -190,11 +195,11 @@ A.plAdd = () => {
 };
 A.plRemove = () => {
   const p = plPrefs(), m = plInfo()?.my; if (!m || !confirm(`Remove "${m.name}" from My recitations?`)) return;
-  audio.pause(); pl.loaded = ''; S.settings.myTracks = myTracks().filter(x => x !== m); DB.delAudio(m.id).catch(() => {}); p.track = 'yt:' + YT[0][0]; save(); render();
+  audio.pause(); pl.loaded = ''; S.settings.myTracks = myTracks().filter(x => x !== m); DB.delAudio(m.id).catch(() => {}); p.track = 'ur:55'; save(); render();
 };
 document.addEventListener('change', e => {
   const k = e.target.dataset?.pl; if (!k) return;
-  const p = plPrefs(); p[k] = e.target.value; save(); if (pl.yt || !audio.paused) plPlay(); else plRefresh();
+  const p = plPrefs(); p[k] = e.target.value; p.chosenVideo = p.track.startsWith('yt:'); save(); if (pl.yt || !audio.paused) plPlay(); else plRefresh();
 });
 ['play', 'pause', 'loadedmetadata'].forEach(ev => audio.addEventListener(ev, plRefresh));
 audio.addEventListener('timeupdate', () => { const f = $('#pfill'); if (!f) return;
