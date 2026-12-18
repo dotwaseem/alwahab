@@ -1,6 +1,0 @@
-{
-  "name": "TikTok Warmup",
-  "description": "Warm up your TikTok accounts automatically by performing organic, human-like searches, views, likes, and comments with adjustable interaction rates.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

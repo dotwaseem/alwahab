@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b3a5b">
+<title>Al Wahab Frozen</title>
+<style>
+:root{--ink:#0f2433;--mute:#5c7080;--line:#dbe4ea;--bg:#f2f6f9;--card:#fff;--pri:#0b3a5b;--acc:#1f8ac0;--ok:#1d8a4e;--warn:#c27a00;--bad:#c0392b}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,Roboto,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--pri);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;align-items:center;gap:10px}
+header h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{background:transparent;color:#fff;border:0;font-size:22px;padding:2px 6px}
+main{padding:12px 12px 90px;max-width:760px;margin:auto}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;border:0;background:none;padding:8px 0 9px;font-size:12px;color:var(--mute)}
+nav button b{display:block;font-size:20px;line-height:1.2}
+nav button.on{color:var(--pri);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:8px}
+.row>.grow{flex:1;min-width:0}
+.between{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mute{color:var(--mute);font-size:13px}
+.big{font-size:20px;font-weight:700}
+h2{font-size:15px;margin:16px 2px 8px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.btn{border:0;border-radius:10px;padding:10px 14px;font-size:15px;background:var(--pri);color:#fff;font-weight:600}
+.btn.alt{background:#e4eef5;color:var(--pri)}
+.btn.ok{background:var(--ok)}.btn.bad{background:var(--bad)}.btn.wa{background:#25d366}
+.btn.sm{padding:6px 10px;font-size:13px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:20px;padding:6px 12px;font-size:13px;white-space:nowrap}
+.chip.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:600;background:#e4eef5;color:var(--pri)}
+.tag.new{background:#e8f1ff;color:#1f5fbf}.tag.packed{background:#fff4dc;color:var(--warn)}.tag.out{background:#efe6ff;color:#6a3fc0}
+.tag.delivered{background:#e3f5ea;color:var(--ok)}.tag.cancelled{background:#f5e3e1;color:var(--bad)}
+.pos{color:var(--ok)}.neg{color:var(--bad)}.warn{color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--mute);font-weight:500;font-size:12px}
+td.n,th.n{text-align:right;white-space:nowrap}
+.list>.card{cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px}
+.tile.has{border-color:var(--acc);background:#f0f8fd}
+.step{display:flex;align-items:center;gap:6px;margin-top:6px}
+.step button{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:20px}
+.step input{width:56px;text-align:center}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input,select,textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sheet-bg{position:fixed;inset:0;background:rgba(10,25,35,.45);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg);width:100%;max-width:760px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px 14px calc(18px + env(safe-area-inset-bottom))}
+.sheet h3{margin:0 0 6px}
+.toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:#132a3a;color:#fff;padding:10px 16px;border-radius:10px;z-index:30;max-width:90%;font-size:14px}
+.toast.err{background:var(--bad)}
+.empty{text-align:center;color:var(--mute);padding:28px 10px}
+.kpi{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kpi .card{margin:0}
+.th{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:10px;object-fit:cover;color:#fff;font-weight:700}
+</style>
+</head>
+<body>
+<header><button id="back" hidden aria-label="Back">←</button><h1 id="title">Al Wahab Frozen</h1></header>
+<main id="main"></main>
+<nav id="nav"></nav>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

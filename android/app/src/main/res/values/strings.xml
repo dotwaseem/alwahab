@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Al Wahab Frozen</string>
+    <string name="title_activity_main">Al Wahab Frozen</string>
+    <string name="package_name">com.alwahab.frozen</string>
+    <string name="custom_url_scheme">com.alwahab.frozen</string>
+</resources>
