@@ -67,7 +67,8 @@ function render() {
   const v = V[view] || V.orders;
   const [title, html] = v(id);
   $('#title').textContent = title;
-  $('#main').innerHTML = html;
+  $('#main').innerHTML = (ui.update ? `<div class="card" style="border-color:var(--ok);background:#eefaf2"><div class="between"><b>⬆ Update available — build ${ui.update.n}</b><span class="mute">you have ${window.APP_BUILD || 0}</span></div>
+    ${ui.update.notes ? `<div class="mute">${esc(ui.update.notes)}</div>` : ''}<div class="btns" style="margin-top:8px"><button class="btn ok" data-act="installUpdate">Download & install</button><button class="btn alt" data-act="laterUpdate">Later</button></div></div>` : '') + html;
   window.scrollTo(0, 0);
 }
 document.addEventListener('click', e => {
@@ -427,6 +428,7 @@ A.txnDel = d => {
 // ================= MORE =================
 V.more = () => ['More', `<div class="list">${[['#customers', '👥 Customers'], ['#recipes', '🥣 Recipes & costing'], ['#stock', '🧊 Products & prices'], ['#reports', '📊 Reports'], ['#backup', '💾 Backup & restore'], ['#settings', '⚙️ Settings']]
   .map(([h, l]) => `<div class="card" data-go="${h}"><b>${l}</b></div>`).join('')}</div>
+  <div class="card" data-act="checkUpdate"><b>⬆ Check for updates</b><div class="mute">This is build ${window.APP_BUILD || 0}</div></div>
   <p class="mute">Last backup: ${S.settings.lastBackup ? fmtD(S.settings.lastBackup) : '<b class="neg">never</b>'}</p>`];
 
 V.customers = () => ['Customers', `<div class="btns" style="margin-bottom:10px"><button class="btn" style="flex:1" data-act="customerForm">＋ New customer</button></div>
@@ -524,10 +526,26 @@ document.addEventListener('submit', e => {
 A.walletForm = d => { const w = d.id ? W(d.id) : null;
   sheet(w ? 'Rename wallet' : 'New wallet', `<label>Name</label><input name="name" value="${esc(w?.name)}">`, fd => { const name = need(fd.get('name').trim(), 'Enter a name'); if (w) w.name = name; else S.wallets.push({ id: L.nid(S), name }); }); };
 
+// ---------- app updates: newest GitHub Release of the public repo ----------
+const REPO = 'dotwaseem/alwahab';
+async function checkUpdate(manual) {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw Error('GitHub answered ' + r.status);
+    const rel = await r.json(), n = +String(rel.tag_name || '').replace(/\D/g, ''), apk = (rel.assets || []).find(a => /\.apk$/.test(a.name));
+    if (apk && n > (window.APP_BUILD || 0)) { ui.update = { n, url: apk.browser_download_url, notes: rel.body || '' }; render(); }
+    else if (manual) toast(`You have the latest version (build ${window.APP_BUILD || 0})`);
+  } catch (e) { if (manual) toast('Could not check for updates: ' + e.message, true); }
+}
+A.checkUpdate = () => checkUpdate(true);
+A.installUpdate = () => { window.open(ui.update.url, '_blank'); toast('Downloading… then tap the file to install. Your data stays.'); };
+A.laterUpdate = () => { ui.update = null; render(); };
+
 // ---------- start ----------
 (async () => {
   try { S = await DB.get(); } catch (e) { toast('Could not open storage: ' + e.message, true); }
   if (!S) { S = L.seed(); await save(); }
   navigator.storage?.persist?.();
   render();
+  if (window.Capacitor?.isNativePlatform?.()) checkUpdate(false); // quietly, once per app start
 })();
